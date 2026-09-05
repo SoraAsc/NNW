@@ -18,7 +18,8 @@ static void clip_grad_norm(Model& model, float max_norm)
 
   // Compute global L2 norm across all gradient tensors
   float global_norm_sq = 0.0f;
-  for (Layer* layer : model.layers())
+  for (const auto& layer_ptr : model.layers()) {
+    Layer* layer = layer_ptr.get();
     for (auto& [param, grad] : layer->get_parameters())
     {
       if (!grad) continue;
@@ -26,12 +27,14 @@ static void clip_grad_norm(Model& model, float max_norm)
       size_t n = grad->numel();
       for (size_t i = 0; i < n; ++i) global_norm_sq += g[i] * g[i];
     }
+  }
 
   float global_norm = std::sqrt(global_norm_sq);
   if (global_norm <= max_norm) return;   // already within bound
 
   float scale = max_norm / (global_norm + 1e-6f);
-  for (Layer* layer : model.layers())
+  for (const auto& layer_ptr : model.layers()) { 
+    Layer* layer = layer_ptr.get();
     for (auto& [param, grad] : layer->get_parameters())
     {
       if (!grad) continue;
@@ -39,6 +42,7 @@ static void clip_grad_norm(Model& model, float max_norm)
       size_t n = grad->numel();
       for (size_t i = 0; i < n; ++i) g[i] *= scale;
     }
+  }
 }
 
 // Internal loss helpers
@@ -231,7 +235,7 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
       // grad_val is [B]; critic output is [B] or [B,1].
       Tensor grad_critic_out = grad_val.reshape({B, 1});
 
-      for (Layer* l : policy.get_critic().layers()) l->zero_grad();
+      for (const auto& layer_ptr : policy.get_critic().layers()) layer_ptr->zero_grad();
       policy.get_critic().backward(grad_critic_out);
       clip_grad_norm(policy.get_critic(), max_grad_norm);
       critic_optimizer.step();
@@ -241,7 +245,7 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
       Tensor grad_actor_out = policy.actor_backward(
           eval.actor_output, eval.actions_taken, grad_lp, entropy_coef);
 
-      for (Layer* l : policy.get_actor().layers()) l->zero_grad();
+      for (const auto& layer_ptr : policy.get_actor().layers()) layer_ptr->zero_grad();
       policy.get_actor().backward(grad_actor_out);
       clip_grad_norm(policy.get_actor(), max_grad_norm);
       actor_optimizer.step();

@@ -31,7 +31,8 @@ void AdamW::step() {
   const float bias_correction1 = 1.0f - std::pow(m_beta1, (double)m_t);
   const float bias_correction2 = 1.0f - std::pow(m_beta2, (double)m_t);
 
-  for (auto* layer : m_model.layers()) {
+  for (const auto& layer_ptr : m_model.layers()) {
+    auto* layer = layer_ptr.get();
     auto params = layer->get_parameters();
     for (auto &pg : params) {
       Tensor* p = pg.first;
@@ -74,4 +75,3 @@ void AdamW::step() {
   }
 }
   
-

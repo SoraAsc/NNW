@@ -13,7 +13,7 @@
 int main() {
   // Tiny network: 2 -> 1 (Sigmoid)
   Model model;
-  model.add_layer(new DenseLayer(2, 1, ActivationType::SIGMOID));
+  model.add_layer(std::make_unique<DenseLayer>(2, 1, ActivationType::SIGMOID));
 
   // Loss and optimizer
   MSELoss loss;
