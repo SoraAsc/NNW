@@ -2,6 +2,7 @@
 
 #include "nn/layers/dense_layer.h"
 #include "nn/loss/mse_loss.h"
+#include "nn/loss/binary_cross_entropy_loss.h"
 #include "nn/model.h"
 #include "nn/tensor.h"
 #include "nn/training/optimizer/adamw_optimizer.h"
@@ -129,7 +130,11 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, c
       case NN_OPT_ADAMW: optimizer = new AdamW(model->impl, learning_rate); break;
       default: optimizer = new SGD(model->impl, learning_rate); break;
     }
-    lossfn = new MSELoss();
+    switch (loss) {
+      case NN_LOSS_BINARY_CROSS_ENTROPY: lossfn = new BinaryCrossEntropyLoss(); break;
+      case NN_LOSS_MSE: lossfn = new MSELoss(); break;
+      default: throw std::invalid_argument("Unknown loss function");
+    }
     TrainerConfig tcfg;
     if (cfg) {
       tcfg.epochs = cfg->epochs;

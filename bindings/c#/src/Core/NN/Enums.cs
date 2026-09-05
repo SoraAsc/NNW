@@ -9,6 +9,7 @@ namespace NNW.Core.NN
     public enum Loss : int
     {
         MSE = 0,
+        BinaryCrossEntropy = 1,
     }
 
     public enum Activation : int

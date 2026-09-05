@@ -2,12 +2,14 @@ import type { WasmBinding } from "../core/wasm.js";
 import { type ActivationLike, resolveActivation } from "../types/index.js";
 
 export type TrainerOptimizer = "sgd" | "adamw";
+export type TrainerLoss = "mse" | "binaryCrossEntropy";
 
 export interface TrainerConfig {
   optimizer?: TrainerOptimizer;
   batchSize?: number;
   shuffle?: boolean;
   learningRate?: number;
+  loss?: TrainerLoss;
 }
 
 /**
@@ -157,7 +159,12 @@ export class NeuralNetworkTrainer {
       wasm.memory.writeUint32(ptr, [1, batchSize, config.shuffle === false ? 0 : 1]);
       wasm.memory.writeFloat32(ptr, 12, learningRate);
       this.handle = wasm.call(() =>
-        wasm.raw._nn_create_trainer(model.id, config.optimizer === "adamw" ? 1 : 0, 0, ptr),
+        wasm.raw._nn_create_trainer(
+          model.id,
+          config.optimizer === "adamw" ? 1 : 0,
+          config.loss === "binaryCrossEntropy" ? 1 : 0,
+          ptr,
+        ),
       );
     } finally {
       wasm.memory.free(ptr);

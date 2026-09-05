@@ -12,3 +12,4 @@ class Optimizer(IntEnum):
 
 class Loss(IntEnum):
     MSE = 0
+    BINARY_CROSS_ENTROPY = 1
