@@ -15,11 +15,11 @@
 #include <string>
 #include <exception>
 
-static_assert(NN_ACT_LINEAR == static_cast<int>(ActivationType::LINEAR));
-static_assert(NN_ACT_RELU == static_cast<int>(ActivationType::RELU));
-static_assert(NN_ACT_SIGMOID == static_cast<int>(ActivationType::SIGMOID));
-static_assert(NN_ACT_TANH == static_cast<int>(ActivationType::TANH));
-static_assert(NN_ACT_SOFTMAX == static_cast<int>(ActivationType::SOFTMAX));
+static_assert(NNW_ACT_LINEAR == static_cast<int>(ActivationType::LINEAR));
+static_assert(NNW_ACT_RELU == static_cast<int>(ActivationType::RELU));
+static_assert(NNW_ACT_SIGMOID == static_cast<int>(ActivationType::SIGMOID));
+static_assert(NNW_ACT_TANH == static_cast<int>(ActivationType::TANH));
+static_assert(NNW_ACT_SOFTMAX == static_cast<int>(ActivationType::SOFTMAX));
 
 static thread_local std::string g_nn_last_error;
 static void set_error(const char* message) { g_nn_last_error = message ? message : "Unknown error"; }
@@ -48,7 +48,7 @@ NN_Model* nn_create_model(size_t input_dim) {
 
 void nn_free_model(NN_Model* model) { delete model; }
 
-void nn_add_dense(NN_Model* model, size_t units, NN_Activation act) {
+void nn_add_dense(NN_Model* model, size_t units, NNW_Activation act) {
   nn_clear_last_error();
   if (!model) { set_error("Cannot add a layer to a null model"); return; }
   if (units == 0) { set_error("Dense units must be greater than zero"); return; }
@@ -115,7 +115,7 @@ void nn_reset_parameters(NN_Model* model) {
 void* nn_model_get_internal(NN_Model* model) { return model ? &model->impl : nullptr; }
 
 // Trainer
-NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, const NN_TrainerConfig* cfg) {
+NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss, const NN_TrainerConfig* cfg) {
   nn_clear_last_error();
   if (!model || model->output_dim == 0) { set_error("Trainer requires a valid model with an output layer"); return nullptr; }
   const float learning_rate = cfg ? cfg->learning_rate : 1e-3f;

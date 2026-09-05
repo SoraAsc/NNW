@@ -9,8 +9,8 @@ int main(void){
   float max_value = 213.0f; // to normalize the dataset
 
   NN_Model* m = nn_create_model(in);
-  nn_add_dense(m, 8, NN_ACT_RELU);
-  nn_add_dense(m, 1, NN_ACT_LINEAR);
+  nn_add_dense(m, 8, NNW_ACT_RELU);
+  nn_add_dense(m, 1, NNW_ACT_LINEAR);
   out = nn_get_output_dim(m);
 
   NN_TrainerConfig cfg;
@@ -19,7 +19,7 @@ int main(void){
   cfg.shuffle = 1;
   cfg.learning_rate = 0.01f;
 
-  NN_Trainer* t = nn_create_trainer(m, NN_OPT_ADAMW, NN_LOSS_MSE, &cfg);
+  NN_Trainer* t = nn_create_trainer(m, NNW_OPT_ADAMW, NNW_LOSS_MSE, &cfg);
 
   // Dataset: 7, in=3, out=1
   std::vector<float> X = {

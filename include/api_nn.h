@@ -12,10 +12,23 @@ extern "C" {
   typedef struct NN_Trainer NN_Trainer;
 
   // Public Type
-  typedef enum { NN_ACT_LINEAR = 0, NN_ACT_RELU = 1, NN_ACT_SIGMOID = 2, NN_ACT_TANH = 3, NN_ACT_SOFTMAX = 4 } NN_Activation;
-  typedef enum { RL_ACT_NONE = 0, RL_ACT_LINEAR = 1, RL_ACT_RELU = 2, RL_ACT_SIGMOID = 3, RL_ACT_TANH = 4 } RL_Activation;
-  typedef enum { NN_OPT_SGD = 0, NN_OPT_ADAMW = 1 } NN_Optimizer;
-  typedef enum { NN_LOSS_MSE = 0, NN_LOSS_BINARY_CROSS_ENTROPY = 1 } NN_Loss;
+  // Shared public configuration types used by neural networks and RL.
+  typedef enum {
+    NNW_ACT_LINEAR = 0,
+    NNW_ACT_RELU = 1,
+    NNW_ACT_SIGMOID = 2,
+    NNW_ACT_TANH = 3,
+    NNW_ACT_SOFTMAX = 4
+  } NNW_Activation;
+  typedef enum {
+    NNW_OPT_SGD = 0,
+    NNW_OPT_ADAMW = 1
+  } NNW_Optimizer;
+  typedef enum {
+    NNW_LOSS_MSE = 0,
+    NNW_LOSS_BINARY_CROSS_ENTROPY = 1
+  } NNW_Loss;
+
 
   // Trainer config (C struct)
   typedef struct {
@@ -28,7 +41,7 @@ extern "C" {
   // Model
   API NN_Model* nn_create_model(size_t input_dim);
   API void nn_free_model(NN_Model* model);
-  API void nn_add_dense(NN_Model* model, size_t units, NN_Activation act);
+  API void nn_add_dense(NN_Model* model, size_t units, NNW_Activation act);
   API const char* nn_get_last_error(void);
   API void nn_clear_last_error(void);
 
@@ -45,7 +58,7 @@ extern "C" {
   API void* nn_model_get_internal(NN_Model* model);
 
   // Trainer
-  API NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, const NN_TrainerConfig* cfg);
+  API NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss, const NN_TrainerConfig* cfg);
   API void nn_free_trainer(NN_Trainer* trainer);
 
   API float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim);

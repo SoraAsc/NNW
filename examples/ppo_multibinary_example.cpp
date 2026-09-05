@@ -10,14 +10,14 @@ int main() {
   constexpr size_t rollout_steps = 4;
 
   NN_Model* actor = nn_create_model(state_dim);
-  nn_add_dense(actor, 32, NN_ACT_TANH);
-  nn_add_dense(actor, 32, NN_ACT_TANH);
-  nn_add_dense(actor, action_dim, NN_ACT_LINEAR);
+  nn_add_dense(actor, 32, NNW_ACT_TANH);
+  nn_add_dense(actor, 32, NNW_ACT_TANH);
+  nn_add_dense(actor, action_dim, NNW_ACT_LINEAR);
 
   NN_Model* critic = nn_create_model(state_dim);
-  nn_add_dense(critic, 32, NN_ACT_TANH);
-  nn_add_dense(critic, 32, NN_ACT_TANH);
-  nn_add_dense(critic, 1, NN_ACT_LINEAR);
+  nn_add_dense(critic, 32, NNW_ACT_TANH);
+  nn_add_dense(critic, 32, NNW_ACT_TANH);
+  nn_add_dense(critic, 1, NNW_ACT_LINEAR);
 
   RL_PPOAgent* agent = rl_ppo_create_agent(
       actor,
@@ -25,7 +25,7 @@ int main() {
       RL_ACTION_MULTIBINARY,
       nullptr,
       0,
-      RL_OPT_ADAMW,
+      NNW_OPT_ADAMW,
       1,
       rollout_steps,
       3e-4f,

@@ -4,7 +4,6 @@
 #include "nn/tensor.h"
 #include "nn/training/optimizer/adamw_optimizer.h"
 #include "nn/training/optimizer/optimizer.h"
-#include "nn/training/optimizer/sgd_optimizer.h"
 #include "rl/policy_gradient/ppo/actor_critic_policy.h"
 #include "rl/policy_gradient/ppo/ppo_agent.h"
 
@@ -51,7 +50,7 @@ RL_PPOAgent* rl_ppo_create_agent(
     RL_ActionSpaceType action_space,
     const size_t* action_sizes,
     size_t action_sizes_count,
-    RL_OptimizerType optimizer_type,
+    NNW_Optimizer optimizer_type,
     size_t num_envs,
     size_t rollout_steps,
     float learning_rate,
@@ -82,16 +81,14 @@ RL_PPOAgent* rl_ppo_create_agent(
     return nullptr;
   }
 
-  switch (optimizer_type) {
-    case RL_OPT_SGD:
-      agent->actor_optimizer = std::make_unique<SGD>(*actor_impl, learning_rate);
-      agent->critic_optimizer = std::make_unique<SGD>(*critic_impl, learning_rate);
-      break;
-    default:
-    case RL_OPT_ADAMW:
-      agent->actor_optimizer = std::make_unique<AdamW>(*actor_impl, learning_rate);
-      agent->critic_optimizer = std::make_unique<AdamW>(*critic_impl, learning_rate);
-      break;
+  try {
+    agent->actor_optimizer = create_optimizer(
+        *actor_impl, static_cast<OptimizerType>(optimizer_type), learning_rate);
+    agent->critic_optimizer = create_optimizer(
+        *critic_impl, static_cast<OptimizerType>(optimizer_type), learning_rate);
+  } catch (...) {
+    delete agent;
+    return nullptr;
   }
 
   std::unique_ptr<ActionDistribution> distribution;

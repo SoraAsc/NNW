@@ -83,14 +83,14 @@ int main()
   constexpr float MAX_GRAD_NORM = 0.5f;
 
   NN_Model* actor = nn_create_model(STATE_DIM);
-  nn_add_dense(actor, 64, NN_ACT_TANH);
-  nn_add_dense(actor, 64, NN_ACT_TANH);
-  nn_add_dense(actor, NUM_ACTIONS, NN_ACT_LINEAR);
+  nn_add_dense(actor, 64, NNW_ACT_TANH);
+  nn_add_dense(actor, 64, NNW_ACT_TANH);
+  nn_add_dense(actor, NUM_ACTIONS, NNW_ACT_LINEAR);
 
   NN_Model* critic = nn_create_model(STATE_DIM);
-  nn_add_dense(critic, 64, NN_ACT_TANH);
-  nn_add_dense(critic, 64, NN_ACT_TANH);
-  nn_add_dense(critic, 1, NN_ACT_LINEAR);
+  nn_add_dense(critic, 64, NNW_ACT_TANH);
+  nn_add_dense(critic, 64, NNW_ACT_TANH);
+  nn_add_dense(critic, 1, NNW_ACT_LINEAR);
 
   RL_PPOAgent* agent = rl_ppo_create_agent(
     actor,
@@ -98,7 +98,7 @@ int main()
     RL_ACTION_DISCRETE,
     nullptr,
     0,
-    RL_OPT_ADAMW,
+    NNW_OPT_ADAMW,
     NUM_ENVS,
     ROLLOUT_STEPS,
     LR,

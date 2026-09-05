@@ -19,18 +19,13 @@ extern "C" {
     RL_ACTION_MULTIBINARY = 3
   } RL_ActionSpaceType;
 
-  typedef enum {
-    RL_OPT_SGD = 0,
-    RL_OPT_ADAMW = 1
-  } RL_OptimizerType;
-
   API RL_PPOAgent* rl_ppo_create_agent(
     NN_Model* actor_model,
     NN_Model* critic_model,
     RL_ActionSpaceType action_space,
     const size_t* action_sizes,
     size_t action_sizes_count,
-    RL_OptimizerType optimizer_type,
+    NNW_Optimizer optimizer_type,
     size_t num_envs,
     size_t rollout_steps,
     float learning_rate,
