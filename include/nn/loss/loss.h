@@ -1,5 +1,8 @@
 #pragma once
 #include "nn/tensor.h"
+#include <memory>
+
+enum class LossType { MSE = 0, BINARY_CROSS_ENTROPY = 1 };
 
 class Loss {
 public:
@@ -8,3 +11,5 @@ public:
   virtual const char* name() const = 0;
   virtual ~Loss() = default;
 };
+
+std::unique_ptr<Loss> create_loss(LossType type);

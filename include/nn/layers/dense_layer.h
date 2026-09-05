@@ -4,7 +4,7 @@
 
 class DenseLayer : public Layer {
 public:
-  DenseLayer(const size_t in_features, const size_t out_features, ActivationType act_type = ActivationType::NONE);
+  DenseLayer(const size_t in_features, const size_t out_features, ActivationType act_type = ActivationType::LINEAR);
   Tensor forward(const Tensor& input) override; // X: [batch_size, in_features] or [in_features] (1D)
   Tensor backward(const Tensor& grad_output) override; // compute gradients and return grad_input
   void update(float learning_rate) override; // apply update to weights and biases

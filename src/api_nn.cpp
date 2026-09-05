@@ -15,6 +15,12 @@
 #include <string>
 #include <exception>
 
+static_assert(NN_ACT_LINEAR == static_cast<int>(ActivationType::LINEAR));
+static_assert(NN_ACT_RELU == static_cast<int>(ActivationType::RELU));
+static_assert(NN_ACT_SIGMOID == static_cast<int>(ActivationType::SIGMOID));
+static_assert(NN_ACT_TANH == static_cast<int>(ActivationType::TANH));
+static_assert(NN_ACT_SOFTMAX == static_cast<int>(ActivationType::SOFTMAX));
+
 static thread_local std::string g_nn_last_error;
 static void set_error(const char* message) { g_nn_last_error = message ? message : "Unknown error"; }
 const char* nn_get_last_error(void) { return g_nn_last_error.c_str(); }
@@ -23,14 +29,10 @@ void nn_clear_last_error(void) { g_nn_last_error.clear(); }
 // Types
 struct NN_Model { Model impl; size_t input_dim = 0; size_t output_dim = 0; };
 struct NN_Trainer {
-  Trainer* impl = nullptr;
-  Loss* loss = nullptr;
-  Optimizer* optimizer = nullptr;
-  ~NN_Trainer() {
-    delete impl;
-    delete optimizer;
-    delete loss;
-  }
+  // Declaration order matters: impl must be destroyed before the objects it references.
+  std::unique_ptr<Optimizer> optimizer;
+  std::unique_ptr<Loss> loss;
+  std::unique_ptr<Trainer> impl;
 };
 
 // Model
@@ -50,14 +52,9 @@ void nn_add_dense(NN_Model* model, size_t units, NN_Activation act) {
   nn_clear_last_error();
   if (!model) { set_error("Cannot add a layer to a null model"); return; }
   if (units == 0) { set_error("Dense units must be greater than zero"); return; }
-  ActivationType a = ActivationType::NONE;
-  switch (act)
-  {
-    case NN_ACT_LINEAR: a = ActivationType::NONE; break;
-    case NN_ACT_RELU: a = ActivationType::RELU; break;  
-    case NN_ACT_SIGMOID: a = ActivationType::SIGMOID; break;
-    case NN_ACT_TANH: a = ActivationType::TANH; break;
-  }
+  ActivationType a;
+  try { a = activation_type_from_code(static_cast<int>(act)); }
+  catch (const std::exception& e) { set_error(e.what()); return; }
   size_t in = model->output_dim;
   if(model->impl.layers().empty()) in = model->input_dim;
   try {
@@ -123,18 +120,11 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, c
   if (!model || model->output_dim == 0) { set_error("Trainer requires a valid model with an output layer"); return nullptr; }
   const float learning_rate = cfg ? cfg->learning_rate : 1e-3f;
   if (!(learning_rate > 0.0f)) { set_error("Learning rate must be greater than zero"); return nullptr; }
-  Optimizer* optimizer = nullptr;
-  Loss* lossfn = nullptr;
+  std::unique_ptr<Optimizer> optimizer;
+  std::unique_ptr<Loss> lossfn;
   try {
-    switch (opt) {
-      case NN_OPT_ADAMW: optimizer = new AdamW(model->impl, learning_rate); break;
-      default: optimizer = new SGD(model->impl, learning_rate); break;
-    }
-    switch (loss) {
-      case NN_LOSS_BINARY_CROSS_ENTROPY: lossfn = new BinaryCrossEntropyLoss(); break;
-      case NN_LOSS_MSE: lossfn = new MSELoss(); break;
-      default: throw std::invalid_argument("Unknown loss function");
-    }
+    optimizer = create_optimizer(model->impl, static_cast<OptimizerType>(opt), learning_rate);
+    lossfn = create_loss(static_cast<LossType>(loss));
     TrainerConfig tcfg;
     if (cfg) {
       tcfg.epochs = cfg->epochs;
@@ -142,13 +132,12 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, c
       tcfg.shuffle = cfg->shuffle != 0;
     }
     NN_Trainer* trainer = new NN_Trainer();
-    trainer->loss = lossfn;
-    trainer->optimizer = optimizer;
-    trainer->impl = new Trainer(&model->impl, lossfn, optimizer, tcfg);
+    trainer->optimizer = std::move(optimizer);
+    trainer->loss = std::move(lossfn);
+    trainer->impl = std::make_unique<Trainer>(
+      &model->impl, trainer->loss.get(), trainer->optimizer.get(), tcfg);
     return trainer;
   } catch (const std::exception& e) {
-    delete optimizer;
-    delete lossfn;
     set_error(e.what());
     return nullptr;
   }

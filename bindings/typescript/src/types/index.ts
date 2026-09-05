@@ -3,9 +3,10 @@ export enum Activation {
   ReLU = 1,
   Sigmoid = 2,
   Tanh = 3,
+  Softmax = 4,
 }
 
-export type ActivationLike = Activation | "linear" | "sigmoid" | "relu" | "tanh";
+export type ActivationLike = Activation | "linear" | "sigmoid" | "relu" | "tanh" | "softmax";
 
 export enum ActionSpace {
   Discrete = 0,
@@ -78,6 +79,7 @@ const ACTIVATION_MAP: Record<string, Activation> = {
   sigmoid: Activation.Sigmoid,
   relu: Activation.ReLU,
   tanh: Activation.Tanh,
+  softmax: Activation.Softmax,
 };
 
 const ACTION_SPACE_MAP: Record<string, ActionSpace> = {

@@ -5,6 +5,7 @@ class Activation(IntEnum):
     RELU = 1
     SIGMOID = 2
     TANH = 3
+    SOFTMAX = 4
 
 class Optimizer(IntEnum):
     SGD = 0

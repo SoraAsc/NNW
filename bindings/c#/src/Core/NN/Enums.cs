@@ -17,6 +17,7 @@ namespace NNW.Core.NN
         LINEAR = 0,
         RELU = 1,
         SIGMOID = 2,
-        TANH = 3
+        TANH = 3,
+        SOFTMAX = 4
     }
 }

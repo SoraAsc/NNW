@@ -12,7 +12,7 @@ extern "C" {
   typedef struct NN_Trainer NN_Trainer;
 
   // Public Type
-  typedef enum { NN_ACT_LINEAR = 0, NN_ACT_RELU = 1, NN_ACT_SIGMOID = 2, NN_ACT_TANH = 3 } NN_Activation;
+  typedef enum { NN_ACT_LINEAR = 0, NN_ACT_RELU = 1, NN_ACT_SIGMOID = 2, NN_ACT_TANH = 3, NN_ACT_SOFTMAX = 4 } NN_Activation;
   typedef enum { RL_ACT_NONE = 0, RL_ACT_LINEAR = 1, RL_ACT_RELU = 2, RL_ACT_SIGMOID = 3, RL_ACT_TANH = 4 } RL_Activation;
   typedef enum { NN_OPT_SGD = 0, NN_OPT_ADAMW = 1 } NN_Optimizer;
   typedef enum { NN_LOSS_MSE = 0, NN_LOSS_BINARY_CROSS_ENTROPY = 1 } NN_Loss;

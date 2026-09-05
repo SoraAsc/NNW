@@ -3,7 +3,7 @@
 #include <memory>
 
 enum class ActivationType {
-  NONE = 0,
+  LINEAR = 0,
   RELU,
   SIGMOID,
   TANH,
@@ -21,3 +21,4 @@ public:
 
 // Factory function to create activation by type
 std::unique_ptr<Activation> create_activation(ActivationType t);
+ActivationType activation_type_from_code(int code);
