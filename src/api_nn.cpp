@@ -34,15 +34,19 @@ struct NN_Trainer {
 
 // Model
 NN_Model* nn_create_model(size_t input_dim) {
+  nn_clear_last_error();
   if (input_dim == 0) { set_error("Model input dimension must be greater than zero"); return nullptr; }
-  NN_Model* model = new NN_Model();
-  model->input_dim = input_dim;
-  return model;
+  try {
+    NN_Model* model = new NN_Model();
+    model->input_dim = input_dim;
+    return model;
+  } catch (const std::exception& e) { set_error(e.what()); return nullptr; }
 }
 
 void nn_free_model(NN_Model* model) { delete model; }
 
 void nn_add_dense(NN_Model* model, size_t units, NN_Activation act) {
+  nn_clear_last_error();
   if (!model) { set_error("Cannot add a layer to a null model"); return; }
   if (units == 0) { set_error("Dense units must be greater than zero"); return; }
   ActivationType a = ActivationType::NONE;
@@ -111,33 +115,35 @@ void* nn_model_get_internal(NN_Model* model) { return model ? &model->impl : nul
 
 // Trainer
 NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, const NN_TrainerConfig* cfg) {
+  nn_clear_last_error();
   if (!model || model->output_dim == 0) { set_error("Trainer requires a valid model with an output layer"); return nullptr; }
   const float learning_rate = cfg ? cfg->learning_rate : 1e-3f;
   if (!(learning_rate > 0.0f)) { set_error("Learning rate must be greater than zero"); return nullptr; }
   Optimizer* optimizer = nullptr;
-  switch (opt)
-  {
-    case NN_OPT_ADAMW: optimizer = new AdamW(model->impl, learning_rate); break;
-    default: case NN_OPT_SGD: optimizer = new SGD(model->impl, learning_rate); break;
-  }
   Loss* lossfn = nullptr;
-  switch (loss)
-  {
-    default: lossfn = new MSELoss(); break;
+  try {
+    switch (opt) {
+      case NN_OPT_ADAMW: optimizer = new AdamW(model->impl, learning_rate); break;
+      default: optimizer = new SGD(model->impl, learning_rate); break;
+    }
+    lossfn = new MSELoss();
+    TrainerConfig tcfg;
+    if (cfg) {
+      tcfg.epochs = cfg->epochs;
+      tcfg.batch_size = cfg->batch_size;
+      tcfg.shuffle = cfg->shuffle != 0;
+    }
+    NN_Trainer* trainer = new NN_Trainer();
+    trainer->loss = lossfn;
+    trainer->optimizer = optimizer;
+    trainer->impl = new Trainer(&model->impl, lossfn, optimizer, tcfg);
+    return trainer;
+  } catch (const std::exception& e) {
+    delete optimizer;
+    delete lossfn;
+    set_error(e.what());
+    return nullptr;
   }
-
-  TrainerConfig tcfg;
-  if (cfg) {
-    tcfg.epochs = cfg->epochs;
-    tcfg.batch_size = cfg->batch_size;
-    tcfg.shuffle = cfg->shuffle != 0;
-  }
-
-  NN_Trainer* trainer = new NN_Trainer();
-  trainer->loss = lossfn;
-  trainer->optimizer = optimizer;
-  trainer->impl = new Trainer(&model->impl, lossfn, optimizer, tcfg);
-  return trainer;
 }
 
 void nn_free_trainer(NN_Trainer* trainer) { delete trainer; }
@@ -150,9 +156,11 @@ static Tensor make_tensor_from_row(const float* base, size_t stride_elems, size_
 }
 
 float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim) {
+  nn_clear_last_error();
   if (!trainer || !trainer->impl || !x || !y || n_samples == 0 || x_dim == 0 || y_dim == 0) {
     set_error("Invalid trainer, data pointer, sample count, or dimension"); return 0.0f;
   }
+  try {
   std::vector<Tensor> vin; vin.reserve(n_samples);
   std::vector<Tensor> vtar; vtar.reserve(n_samples);
 
@@ -162,15 +170,22 @@ float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t
   }
 
   return trainer->impl->train_epochs(vin, vtar);
+  } catch (const std::exception& e) { set_error(e.what()); return 0.0f; }
 }
 
 void nn_predict(const NN_Model* model, const float* x, size_t n_samples, size_t x_dim, float* out, size_t y_dim) {
+  nn_clear_last_error();
   if (!model || !x || !out || n_samples == 0 || x_dim != model->input_dim || y_dim != model->output_dim || model->output_dim == 0) {
     set_error("Invalid prediction arguments or model dimensions"); return;
   }
-  Tensor batch_input({n_samples, x_dim});
-  std::memcpy(batch_input.data(), x, sizeof(float) * n_samples * x_dim);
-  
-  Tensor batch_output = const_cast<Model&>(model->impl).forward(batch_input);
-  std::memcpy(out, batch_output.data(), sizeof(float) * n_samples * y_dim);
+  try {
+    Tensor batch_input({n_samples, x_dim});
+    std::memcpy(batch_input.data(), x, sizeof(float) * n_samples * x_dim);
+    Tensor batch_output = const_cast<Model&>(model->impl).forward(batch_input);
+    if (batch_output.numel() != n_samples * y_dim) {
+      set_error("Model output size does not match requested output dimensions");
+      return;
+    }
+    std::memcpy(out, batch_output.data(), sizeof(float) * n_samples * y_dim);
+  } catch (const std::exception& e) { set_error(e.what()); }
 }
