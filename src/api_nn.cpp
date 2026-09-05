@@ -11,6 +11,13 @@
 #include <cstring>
 #include <algorithm>
 #include <vector>
+#include <string>
+#include <exception>
+
+static thread_local std::string g_nn_last_error;
+static void set_error(const char* message) { g_nn_last_error = message ? message : "Unknown error"; }
+const char* nn_get_last_error(void) { return g_nn_last_error.c_str(); }
+void nn_clear_last_error(void) { g_nn_last_error.clear(); }
 
 // Types
 struct NN_Model { Model impl; size_t input_dim = 0; size_t output_dim = 0; };
@@ -27,6 +34,7 @@ struct NN_Trainer {
 
 // Model
 NN_Model* nn_create_model(size_t input_dim) {
+  if (input_dim == 0) { set_error("Model input dimension must be greater than zero"); return nullptr; }
   NN_Model* model = new NN_Model();
   model->input_dim = input_dim;
   return model;
@@ -35,6 +43,8 @@ NN_Model* nn_create_model(size_t input_dim) {
 void nn_free_model(NN_Model* model) { delete model; }
 
 void nn_add_dense(NN_Model* model, size_t units, NN_Activation act) {
+  if (!model) { set_error("Cannot add a layer to a null model"); return; }
+  if (units == 0) { set_error("Dense units must be greater than zero"); return; }
   ActivationType a = ActivationType::NONE;
   switch (act)
   {
@@ -45,12 +55,16 @@ void nn_add_dense(NN_Model* model, size_t units, NN_Activation act) {
   }
   size_t in = model->output_dim;
   if(model->impl.layers().empty()) in = model->input_dim;
-  model->impl.add_layer(new DenseLayer(in, units, a));
-  model->output_dim = units;
+  try {
+    model->impl.add_layer(new DenseLayer(in, units, a));
+    model->output_dim = units;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+  }
 }
 
-size_t nn_get_input_dim(const NN_Model* model) { return model->input_dim; }
-size_t nn_get_output_dim(const  NN_Model* model) { return model->output_dim; }
+size_t nn_get_input_dim(const NN_Model* model) { return model ? model->input_dim : 0; }
+size_t nn_get_output_dim(const NN_Model* model) { return model ? model->output_dim : 0; }
 
 size_t nn_get_parameter_count(const NN_Model* model) {
   if (!model) return 0;
@@ -97,7 +111,9 @@ void* nn_model_get_internal(NN_Model* model) { return model ? &model->impl : nul
 
 // Trainer
 NN_Trainer* nn_create_trainer(NN_Model* model, NN_Optimizer opt, NN_Loss loss, const NN_TrainerConfig* cfg) {
+  if (!model || model->output_dim == 0) { set_error("Trainer requires a valid model with an output layer"); return nullptr; }
   const float learning_rate = cfg ? cfg->learning_rate : 1e-3f;
+  if (!(learning_rate > 0.0f)) { set_error("Learning rate must be greater than zero"); return nullptr; }
   Optimizer* optimizer = nullptr;
   switch (opt)
   {
@@ -134,6 +150,9 @@ static Tensor make_tensor_from_row(const float* base, size_t stride_elems, size_
 }
 
 float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim) {
+  if (!trainer || !trainer->impl || !x || !y || n_samples == 0 || x_dim == 0 || y_dim == 0) {
+    set_error("Invalid trainer, data pointer, sample count, or dimension"); return 0.0f;
+  }
   std::vector<Tensor> vin; vin.reserve(n_samples);
   std::vector<Tensor> vtar; vtar.reserve(n_samples);
 
@@ -146,6 +165,9 @@ float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t
 }
 
 void nn_predict(const NN_Model* model, const float* x, size_t n_samples, size_t x_dim, float* out, size_t y_dim) {
+  if (!model || !x || !out || n_samples == 0 || x_dim != model->input_dim || y_dim != model->output_dim || model->output_dim == 0) {
+    set_error("Invalid prediction arguments or model dimensions"); return;
+  }
   Tensor batch_input({n_samples, x_dim});
   std::memcpy(batch_input.data(), x, sizeof(float) * n_samples * x_dim);
   

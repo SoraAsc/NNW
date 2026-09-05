@@ -2,6 +2,8 @@
   "_nn_create_model",
   "_nn_free_model",
   "_nn_add_dense",
+  "_nn_get_last_error",
+  "_nn_clear_last_error",
   "_nn_get_input_dim",
   "_nn_get_output_dim",
   "_nn_get_parameter_count",

@@ -1,10 +1,12 @@
 #include "nn/model.h"
+#include <stdexcept>
 
 Model::~Model() {
   for (Layer* layer : m_layers) delete layer;
 }
 
 void Model::add_layer(Layer* layer) {
+  if (!layer) throw std::invalid_argument("Model::add_layer: layer cannot be null");
   m_layers.push_back(layer);
 }
 
@@ -16,7 +18,7 @@ Tensor Model::forward(const Tensor& input) {
 
 Tensor Model::backward(const Tensor& grad_output) {
   Tensor grad = grad_output;
-  for(int i = m_layers.size() - 1; i >= 0; --i) {
+  for (size_t i = m_layers.size(); i-- > 0;) {
     grad = m_layers[i]->backward(grad);
   }
   return grad;

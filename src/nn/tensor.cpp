@@ -1,6 +1,7 @@
 #include "nn/tensor.h"
 #include <stdexcept>
 #include <cmath>
+#include <limits>
 
 Tensor::Tensor(const std::vector<size_t>& shape): m_shape(shape) {
   if(shape.empty()) throw std::invalid_argument("Shape cannot be empty");
@@ -125,7 +126,11 @@ Tensor Tensor::reshape(const std::vector<size_t>& new_shape) const
 
 size_t Tensor::compute_numel() const {
   size_t total = 1;
-  for (size_t dim : m_shape) total *= dim;
+  for (size_t dim : m_shape) {
+    if (dim != 0 && total > std::numeric_limits<size_t>::max() / dim)
+      throw std::length_error("Tensor shape overflows size_t");
+    total *= dim;
+  }
   return total;
 }
 

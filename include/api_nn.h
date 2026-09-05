@@ -29,6 +29,8 @@ extern "C" {
   API NN_Model* nn_create_model(size_t input_dim);
   API void nn_free_model(NN_Model* model);
   API void nn_add_dense(NN_Model* model, size_t units, NN_Activation act);
+  API const char* nn_get_last_error(void);
+  API void nn_clear_last_error(void);
 
   API size_t nn_get_input_dim(const NN_Model* model);
   API size_t nn_get_output_dim(const  NN_Model* model);
