@@ -12,10 +12,16 @@ int main() {
   Tensor product = Tensor::matmul(a, b);
   failures += !check_close(product.data()[0], 6, 1e-6f, "Tensor matmul");
   failures += !check_close(product.data()[3], 14, 1e-6f, "Tensor matmul last element");
-  failures += !(a.reshape({4}).shape() == std::vector<size_t>({4}));
+  Tensor reshaped = a.reshape({4});
+  failures += !(reshaped.shape() == std::vector<size_t>({4}));
+  failures += !(a.shape() == std::vector<size_t>({2, 2}));
   bool threw = false; try { (void)a.reshape({3}); } catch (const std::invalid_argument&) { threw = true; }
   failures += !threw;
   Tensor p = Tensor::softmax(Tensor(std::vector<float>{1,2,3,2,1,0}, {2,3}));
-  for (size_t row=0; row<2; ++row) failures += !check_close(Tensor::sum(p.get_row(row)), 1, 1e-6f, "Softmax row sum");
+  for (size_t row=0; row<2; ++row) {
+    float row_sum = 0.0f;
+    for (size_t col=0; col<3; ++col) row_sum += p.data()[row * 3 + col];
+    failures += !check_close(row_sum, 1, 1e-6f, "Softmax row sum");
+  }
   return finish_tests(failures);
 }
