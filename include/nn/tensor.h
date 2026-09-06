@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <cstddef>
+#include "nn/tensor_view.h"
 
 class Tensor {
 public:
@@ -13,6 +14,12 @@ public:
   const float* data() const; // Read-only access to data
   const std::vector<size_t>& shape() const;
   size_t numel() const;
+
+  // Creates a non-owning contiguous view. The Tensor must outlive the view.
+  TensorView view(const std::vector<size_t>& shape);
+  TensorView view(const std::vector<size_t>& shape) const;
+  TensorView view(size_t offset, const std::vector<size_t>& shape);
+  TensorView view(size_t offset, const std::vector<size_t>& shape) const;
 
   void zero();
   void fill(float value);

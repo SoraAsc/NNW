@@ -1,4 +1,5 @@
 #include "nn/tensor.h"
+#include "nn/tensor_view.h"
 #include "nn/backend/tensor_backend.h"
 #include <stdexcept>
 #include <cmath>
@@ -141,6 +142,38 @@ const std::vector<size_t>& Tensor::shape() const {
 
 size_t Tensor::numel() const {
   return m_data.size();
+}
+
+TensorView Tensor::view(const std::vector<size_t>& shape) {
+  return view(0, shape);
+}
+
+TensorView Tensor::view(const std::vector<size_t>& shape) const {
+  return view(0, shape);
+}
+
+TensorView Tensor::view(size_t offset, const std::vector<size_t>& shape) {
+  size_t elements = 1;
+  for (size_t dimension : shape) {
+    if (dimension != 0 && elements > std::numeric_limits<size_t>::max() / dimension)
+      throw std::length_error("TensorView shape overflows size_t");
+    elements *= dimension;
+  }
+  if (shape.empty() || offset > numel() || elements > numel() - offset)
+    throw std::invalid_argument("TensorView shape or offset is out of bounds");
+  return TensorView(m_data.data() + offset, shape, elements);
+}
+
+TensorView Tensor::view(size_t offset, const std::vector<size_t>& shape) const {
+  size_t elements = 1;
+  for (size_t dimension : shape) {
+    if (dimension != 0 && elements > std::numeric_limits<size_t>::max() / dimension)
+      throw std::length_error("TensorView shape overflows size_t");
+    elements *= dimension;
+  }
+  if (shape.empty() || offset > numel() || elements > numel() - offset)
+    throw std::invalid_argument("TensorView shape or offset is out of bounds");
+  return TensorView(m_data.data() + offset, shape, elements);
 }
 
 // Helper functions for common tensor operations
