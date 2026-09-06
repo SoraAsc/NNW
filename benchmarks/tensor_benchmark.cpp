@@ -31,6 +31,20 @@ static void print_elementwise(const char* name, const Tensor& a, const Tensor& b
             << " gops=" << gops << " checksum=" << checksum << '\n';
 }
 
+static void print_reduction(const char* name, const Tensor& a, int iterations,
+                            const std::function<float(const Tensor&)>& operation) {
+  volatile float checksum = 0.0f;
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < iterations; ++i) checksum += operation(a);
+  const auto end = std::chrono::steady_clock::now();
+  const double elapsed_ms = std::chrono::duration<double, std::milli>(end - start).count();
+  const double operations = static_cast<double>(a.numel()) * iterations;
+  const double gops = operations / (elapsed_ms * 1.0e6);
+  std::cout << "backend=cpu operation=" << name << " elements=" << a.numel()
+            << " iterations=" << iterations << " time_ms=" << elapsed_ms
+            << " gops=" << gops << " checksum=" << checksum << '\n';
+}
+
 static void print_matmul(size_t size, int iterations) {
   Tensor a({size, size});
   Tensor b({size, size});
@@ -88,6 +102,10 @@ int main(int argc, char** argv) {
                    [](const Tensor& left, const Tensor& right) {
                      return Tensor::mul(left, right);
                    });
+  print_elementwise("mul_scalar", a, b, iterations,
+                   [](const Tensor& left, const Tensor&) {
+                     return Tensor::mul_scalar(left, 0.75f);
+                   });
   print_elementwise("square", a, b, iterations,
                    [](const Tensor& left, const Tensor&) {
                      return Tensor::square(left);
@@ -108,6 +126,34 @@ int main(int argc, char** argv) {
                    [](const Tensor& left, const Tensor&) {
                      return Tensor::log(left);
                    });
+  print_elementwise("clamp", a, b, iterations,
+                   [](const Tensor& left, const Tensor&) {
+                     return Tensor::clamp(left, -0.1f, 0.1f);
+                   });
+  print_elementwise("minimum", a, b, iterations,
+                   [](const Tensor& left, const Tensor& right) {
+                     return Tensor::minimum(left, right);
+                   });
+  print_elementwise("maximum", a, b, iterations,
+                   [](const Tensor& left, const Tensor& right) {
+                     return Tensor::maximum(left, right);
+                   });
+  print_elementwise("add_rowwise", a, Tensor(std::vector<float>(256, 0.5f), {256}),
+                   iterations, [](const Tensor& matrix, const Tensor& row) {
+                     return Tensor::add_rowwise(matrix, row);
+                   });
+  print_elementwise("reduce_sum_rows", a, b, iterations,
+                   [](const Tensor& matrix, const Tensor&) {
+                     return Tensor::reduce_sum_rows(matrix);
+                   });
+  print_elementwise("sum_last_dim", a, b, iterations,
+                   [](const Tensor& matrix, const Tensor&) {
+                     return Tensor::sum_last_dim(matrix);
+                   });
+  print_reduction("sum", a, iterations,
+                  [](const Tensor& input) { return Tensor::sum(input); });
+  print_reduction("mean", a, iterations,
+                  [](const Tensor& input) { return Tensor::mean(input); });
 
   for (size_t size : {32u, 64u, 128u}) {
     print_matmul(size, iterations);

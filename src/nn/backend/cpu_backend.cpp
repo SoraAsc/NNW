@@ -1,0 +1,175 @@
+#include "nn/backend/cpu_backend.h"
+
+#include <algorithm>
+#include <cmath>
+
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
+namespace nnw::backend::cpu {
+
+void add(const float* a, const float* b, float* out, std::size_t count) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_add_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+#endif
+  for (; i < count; ++i) out[i] = a[i] + b[i];
+}
+
+void sub(const float* a, const float* b, float* out, std::size_t count) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_sub_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+#endif
+  for (; i < count; ++i) out[i] = a[i] - b[i];
+}
+
+void mul(const float* a, const float* b, float* out, std::size_t count) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_mul_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+#endif
+  for (; i < count; ++i) out[i] = a[i] * b[i];
+}
+
+void square(const float* input, float* out, std::size_t count) {
+  mul(input, input, out, count);
+}
+
+void mul_scalar(const float* input, float scalar, float* out, std::size_t count) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  const __m128 scalar_vec = _mm_set1_ps(scalar);
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_mul_ps(_mm_loadu_ps(input + i), scalar_vec));
+#endif
+  for (; i < count; ++i) out[i] = input[i] * scalar;
+}
+
+float mean(const float* input, std::size_t count) {
+  if (count == 0) return 0.0f;
+  return sum(input, count) / static_cast<float>(count);
+}
+
+float sum(const float* input, std::size_t count) {
+  float result = 0.0f;
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  __m128 sums = _mm_setzero_ps();
+  for (; i + 4 <= count; i += 4)
+    sums = _mm_add_ps(sums, _mm_loadu_ps(input + i));
+  
+  alignas(16) float lanes[4];
+  _mm_store_ps(lanes, sums);
+  result = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+#endif
+  for (; i < count; ++i) result += input[i];
+  return result;
+}
+
+void exp(const float* input, float* out, std::size_t count) {
+  for (std::size_t i = 0; i < count; ++i) out[i] = std::exp(input[i]);
+}
+
+void log(const float* input, float* out, std::size_t count, float epsilon) {
+  for (std::size_t i = 0; i < count; ++i) out[i] = std::log(std::max(input[i], epsilon));
+}
+
+void clamp(const float* input, float* out, std::size_t count,
+           float min_value, float max_value) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  const __m128 min_vec = _mm_set1_ps(min_value);
+  const __m128 max_vec = _mm_set1_ps(max_value);
+  for (; i + 4 <= count; i += 4) {
+    __m128 val = _mm_loadu_ps(input + i);
+    val = _mm_max_ps(val, min_vec); // Apply min
+    val = _mm_min_ps(val, max_vec); // Apply max
+    _mm_storeu_ps(out + i, val);
+  }
+#endif
+  for (; i < count; ++i)
+    out[i] = std::min(std::max(input[i], min_value), max_value);
+}
+
+void minimum(const float* a, const float* b, float* out, std::size_t count) {
+  for (std::size_t i = 0; i < count; ++i) out[i] = std::min(a[i], b[i]);
+}
+
+void maximum(const float* a, const float* b, float* out, std::size_t count) {
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_max_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+#endif
+  for (; i < count; ++i) out[i] = std::max(a[i], b[i]);
+}
+
+void add_rowwise(const float* matrix, const float* row, float* out,
+                 std::size_t rows, std::size_t cols) {
+  for (std::size_t i = 0; i < rows; ++i)
+    add(matrix + i * cols, row, out + i * cols, cols);
+}
+
+void reduce_sum_rows(const float* matrix, float* out,
+                     std::size_t rows, std::size_t cols) {
+  std::fill(out, out + cols, 0.0f);
+  for (std::size_t i = 0; i < rows; ++i)
+    add(out, matrix + i * cols, out, cols);
+}
+
+void matmul(const float* a, const float* b, float* out,
+            std::size_t m, std::size_t k, std::size_t n) {
+  std::fill(out, out + m * n, 0.0f);
+  for (std::size_t i = 0; i < m; ++i) {
+    float* out_row = out + i * n;
+    for (std::size_t k_idx = 0; k_idx < k; ++k_idx) {
+      const float value = a[i * k + k_idx];
+      const float* b_row = b + k_idx * n;
+      std::size_t j = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+      const __m128 value_vec = _mm_set1_ps(value);
+      for (; j + 4 <= n; j += 4) {
+        const __m128 current = _mm_loadu_ps(out_row + j);
+        const __m128 values = _mm_loadu_ps(b_row + j);
+        _mm_storeu_ps(out_row + j,
+                      _mm_add_ps(current, _mm_mul_ps(value_vec, values)));
+      }
+#endif
+      for (; j < n; ++j) out_row[j] += value * b_row[j];
+    }
+  }
+}
+
+void sum_last_dim(const float* input, float* out,
+                  std::size_t rows, std::size_t columns) {
+  for (std::size_t row = 0; row < rows; ++row)
+    out[row] = sum(input + row * columns, columns);
+}
+
+void softmax(const float* input, float* out,
+             std::size_t rows, std::size_t columns) {
+  for (std::size_t row_index = 0; row_index < rows; ++row_index) {
+    const float* row = input + row_index * columns;
+    float* result = out + row_index * columns;
+    if (columns == 0) continue;
+
+    float row_max = row[0];
+    for (std::size_t column = 1; column < columns; ++column)
+      row_max = std::max(row_max, row[column]);
+
+    float sum_exp = 0.0f;
+    for (std::size_t column = 0; column < columns; ++column) {
+      result[column] = std::exp(row[column] - row_max);
+      sum_exp += result[column];
+    }
+    for (std::size_t column = 0; column < columns; ++column)
+      result[column] /= sum_exp;
+  }
+}
+
+} // namespace nnw::backend::cpu

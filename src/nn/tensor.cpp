@@ -1,10 +1,8 @@
 #include "nn/tensor.h"
+#include "nn/backend/cpu_backend.h"
 #include <stdexcept>
 #include <cmath>
 #include <limits>
-#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-#include <emmintrin.h>
-#endif
 
 Tensor::Tensor(const std::vector<size_t>& shape): m_shape(shape) {
   if(shape.empty()) throw std::invalid_argument("Shape cannot be empty");
@@ -159,21 +157,7 @@ Tensor Tensor::add_rowwise(const Tensor& a, const Tensor& rowVec) {
   size_t cols = a.m_shape[1];
   const float* rv_data = rowVec.m_data.data();
   
-  // Optimized: row-wise operation with better cache locality
-  for (size_t i = 0; i < rows; ++i) {
-    const float* a_row = a.m_data.data() + i * cols;
-    float* result_row = result.m_data.data() + i * cols;
-    size_t j = 0;
-    #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-    for (; j + 4 <= cols; j += 4) {
-      const __m128 values = _mm_loadu_ps(a_row + j);
-      const __m128 bias = _mm_loadu_ps(rv_data + j);
-      _mm_storeu_ps(result_row + j, _mm_add_ps(values, bias));
-    }
-    #endif
-    for (; j < cols; ++j)
-      result_row[j] = a_row[j] + rv_data[j];
-  }
+  nnw::backend::cpu::add_rowwise(a.m_data.data(), rv_data, result.m_data.data(), rows, cols);
   
   return result;
 }
@@ -216,20 +200,7 @@ Tensor Tensor::reduce_sum_rows(const Tensor& a) {
   float* result_data = result.m_data.data();
   const float* a_data = a.m_data.data();
   
-  // Optimized: iterate by rows instead of columns for better cache locality
-  std::fill(result_data, result_data + cols, 0.0f);
-  for (size_t i = 0; i < rows; ++i) {
-    size_t j = 0;
-    #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-    for (; j + 4 <= cols; j += 4) {
-      const __m128 current = _mm_loadu_ps(result_data + j);
-      const __m128 values = _mm_loadu_ps(a_data + i * cols + j);
-      _mm_storeu_ps(result_data + j, _mm_add_ps(current, values));
-    }
-    #endif
-    for (; j < cols; ++j)
-      result_data[j] += a_data[i * cols + j];
-  }
+  nnw::backend::cpu::reduce_sum_rows(a_data, result_data, rows, cols);
   
   return result;
 }
@@ -242,17 +213,7 @@ Tensor Tensor::add(const Tensor& a, const Tensor& b) {
   Tensor result(a.m_shape);
   size_t total_size = a.m_data.size();
   
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  size_t i = 0;
-  for (; i + 4 <= total_size; i += 4) {
-    __m128 av = _mm_loadu_ps(a.m_data.data() + i);
-    __m128 bv = _mm_loadu_ps(b.m_data.data() + i);
-    _mm_storeu_ps(result.m_data.data() + i, _mm_add_ps(av, bv));
-  }
-  for (; i < total_size; ++i) result.m_data[i] = a.m_data[i] + b.m_data[i];
-  #else
-  for (size_t i = 0; i < total_size; ++i) result.m_data[i] = a.m_data[i] + b.m_data[i];
-  #endif
+  nnw::backend::cpu::add(a.m_data.data(), b.m_data.data(), result.m_data.data(), total_size);
   
   return result;
 }
@@ -263,17 +224,7 @@ Tensor Tensor::sub(const Tensor& a, const Tensor& b) {
   Tensor result(a.m_shape);
   size_t total_size = a.m_data.size();
   
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  size_t i = 0;
-  for (; i + 4 <= total_size; i += 4) {
-    __m128 av = _mm_loadu_ps(a.m_data.data() + i);
-    __m128 bv = _mm_loadu_ps(b.m_data.data() + i);
-    _mm_storeu_ps(result.m_data.data() + i, _mm_sub_ps(av, bv));
-  }
-  for (; i < total_size; ++i) result.m_data[i] = a.m_data[i] - b.m_data[i];
-  #else
-  for (size_t i = 0; i < total_size; ++i) result.m_data[i] = a.m_data[i] - b.m_data[i];
-  #endif
+  nnw::backend::cpu::sub(a.m_data.data(), b.m_data.data(), result.m_data.data(), total_size);
   
   return result;
 }
@@ -284,17 +235,7 @@ Tensor Tensor::mul(const Tensor& a, const Tensor& b) {
   Tensor result(a.m_shape);
   size_t total_size = a.m_data.size();
   
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  size_t i = 0;
-  for (; i + 4 <= total_size; i += 4) {
-    __m128 av = _mm_loadu_ps(a.m_data.data() + i);
-    __m128 bv = _mm_loadu_ps(b.m_data.data() + i);
-    _mm_storeu_ps(result.m_data.data() + i, _mm_mul_ps(av, bv));
-  }
-  for (; i < total_size; ++i) result.m_data[i] = a.m_data[i] * b.m_data[i];
-  #else
-  for (size_t i = 0; i < total_size; ++i) result.m_data[i] = a.m_data[i] * b.m_data[i];
-  #endif
+  nnw::backend::cpu::mul(a.m_data.data(), b.m_data.data(), result.m_data.data(), total_size);
   
   return result;
 }
@@ -302,40 +243,14 @@ Tensor Tensor::mul(const Tensor& a, const Tensor& b) {
 float Tensor::mean(const Tensor& a) {
   if (a.m_data.empty()) throw std::invalid_argument("Cannot compute mean of empty tensor");
   
-  float sum = 0.0f;
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  size_t i = 0;
-  __m128 sums = _mm_setzero_ps();
-  for (; i + 4 <= a.m_data.size(); i += 4)
-    sums = _mm_add_ps(sums, _mm_loadu_ps(a.m_data.data() + i));
-  alignas(16) float lanes[4];
-  _mm_store_ps(lanes, sums);
-  sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
-  for (; i < a.m_data.size(); ++i) sum += a.m_data[i];
-  #else
-  for (float val : a.m_data) sum += val;
-  #endif
-  
-  return sum / static_cast<float>(a.m_data.size());
+  return nnw::backend::cpu::mean(a.m_data.data(), a.m_data.size());
 }
 
 Tensor Tensor::mul_scalar(const Tensor& a, float scalar) {
   Tensor result(a.m_shape);
   size_t total_size = a.m_data.size();
   
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  const __m128 scalar_vec = _mm_set1_ps(scalar);
-  size_t i = 0;
-  for (; i + 4 <= total_size; i += 4) {
-    const __m128 values = _mm_loadu_ps(a.m_data.data() + i);
-    _mm_storeu_ps(result.m_data.data() + i, _mm_mul_ps(values, scalar_vec));
-  }
-  for (; i < total_size; ++i)
-    result.m_data[i] = a.m_data[i] * scalar;
-  #else
-  for (size_t i = 0; i < total_size; ++i)
-    result.m_data[i] = a.m_data[i] * scalar;
-  #endif
+  nnw::backend::cpu::mul_scalar(a.m_data.data(), scalar, result.m_data.data(), total_size);
   
   return result;
 }
@@ -354,34 +269,7 @@ Tensor Tensor::matmul(const Tensor& a, const Tensor& b) {
   std::vector<size_t> result_shape = {m, n};
   Tensor result(result_shape);
   
-  const float* a_data = a.m_data.data();
-  const float* b_data = b.m_data.data();
-  float* result_data = result.m_data.data();
-  
-  for (size_t i = 0; i < m; ++i) {
-    std::fill(result_data + i * n, result_data + i * n + n, 0.0f);
-    
-    for (size_t k_idx = 0; k_idx < k; ++k_idx) {
-      float a_val = a_data[i * k + k_idx];
-      const float* b_row = b_data + k_idx * n;
-      float* res_row = result_data + i * n;
-      
-      // Accumulate with sequential access to result and b
-      #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-      const __m128 av = _mm_set1_ps(a_val);
-      size_t j = 0;
-      for (; j + 4 <= n; j += 4) {
-        __m128 rv = _mm_loadu_ps(res_row + j);
-        __m128 bv = _mm_loadu_ps(b_row + j);
-        rv = _mm_add_ps(rv, _mm_mul_ps(av, bv));
-        _mm_storeu_ps(res_row + j, rv);
-      }
-      for (; j < n; ++j) res_row[j] += a_val * b_row[j];
-      #else
-      for (size_t j = 0; j < n; ++j) res_row[j] += a_val * b_row[j];
-      #endif
-    }
-  }
+  nnw::backend::cpu::matmul(a.m_data.data(), b.m_data.data(), result.m_data.data(), m, k, n);
   
   return result;
 }
@@ -400,17 +288,12 @@ Tensor Tensor::transpose(const Tensor& a) {
 }
 
 float Tensor::sum(const Tensor& a) {
-  float acc = 0.0f;
-  const float* ptr = a.data();
-  size_t n = a.numel();
-  for (size_t i = 0; i < n; ++i) acc += ptr[i];
-  return acc;
+  return nnw::backend::cpu::sum(a.data(), a.numel());
 }
 
 Tensor Tensor::exp(const Tensor& a) {
   std::vector<float> out(a.numel());
-  const float* ptr = a.data();
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = std::exp(ptr[i]);
+  nnw::backend::cpu::exp(a.data(), out.data(), a.numel());
   return Tensor(out, a.shape());
 }
 
@@ -418,49 +301,34 @@ Tensor Tensor::log(const Tensor& a)
 {
   constexpr float EPS = 1e-8f;
   std::vector<float> out(a.numel());
-  const float* ptr = a.data();
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = std::log(std::max(ptr[i], EPS));
+  nnw::backend::cpu::log(a.data(), out.data(), a.numel(), EPS);
   return Tensor(out, a.shape());
 }
 
 Tensor Tensor::square(const Tensor& a) {
   std::vector<float> out(a.numel());
   const float* ptr = a.data();
-  #if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-  size_t i = 0;
-  for (; i + 4 <= a.numel(); i += 4) {
-    __m128 values = _mm_loadu_ps(ptr + i);
-    _mm_storeu_ps(out.data() + i, _mm_mul_ps(values, values));
-  }
-  for (; i < a.numel(); ++i) out[i] = ptr[i] * ptr[i];
-  #else
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = ptr[i] * ptr[i];
-  #endif
+  nnw::backend::cpu::square(ptr, out.data(), a.numel());
   return Tensor(out, a.shape());
 }
 
 Tensor Tensor::clamp(const Tensor& a, float min_val, float max_val) {
   std::vector<float> out(a.numel());
-  const float* ptr = a.data();
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = std::min(std::max(ptr[i], min_val), max_val);
+  nnw::backend::cpu::clamp(a.data(), out.data(), a.numel(), min_val, max_val);
   return Tensor(out, a.shape());
 }
 
 Tensor Tensor::minimum(const Tensor& a, const Tensor& b) {
   if (a.shape() != b.shape()) throw std::invalid_argument("minimum: shape mismatch");
   std::vector<float> out(a.numel());
-  const float* pa = a.data();
-  const float* pb = b.data();
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = std::min(pa[i], pb[i]);
+  nnw::backend::cpu::minimum(a.data(), b.data(), out.data(), a.numel());
   return Tensor(out, a.shape());
 }
 
 Tensor Tensor::maximum(const Tensor& a, const Tensor& b) {
   if (a.shape() != b.shape()) throw std::invalid_argument("maximum: shape mismatch");
   std::vector<float> out(a.numel());
-  const float* pa = a.data();
-  const float* pb = b.data();
-  for (size_t i = 0; i < a.numel(); ++i) out[i] = std::max(pa[i], pb[i]);
+  nnw::backend::cpu::maximum(a.data(), b.data(), out.data(), a.numel());
   return Tensor(out, a.shape());
 }
 
@@ -492,26 +360,7 @@ Tensor Tensor::softmax(const Tensor& a) {
   size_t B = a.shape()[0];
   size_t C = a.shape()[1];
   std::vector<float> out(B * C);
-  const float* ptr = a.data();
- 
-  for (size_t b = 0; b < B; ++b)
-  {
-    const float* row = ptr + b * C;
-    float*       dst = out.data() + b * C;
- 
-    // Find row max for numerical stability
-    float row_max = row[0];
-    for (size_t c = 1; c < C; ++c)
-      if (row[c] > row_max) row_max = row[c];
- 
-    float sum_exp = 0.0f;
-    for (size_t c = 0; c < C; ++c)
-    {
-      dst[c] = std::exp(row[c] - row_max);
-      sum_exp += dst[c];
-    }
-    for (size_t c = 0; c < C; ++c) dst[c] /= sum_exp;
-  }
+  nnw::backend::cpu::softmax(a.data(), out.data(), B, C);
  
   return Tensor(out, a.shape());
 }
@@ -524,9 +373,7 @@ Tensor Tensor::sum_last_dim(const Tensor& a) {
   std::vector<float> out(B, 0.0f);
   const float* ptr = a.data();
  
-  for (size_t b = 0; b < B; ++b)
-    for (size_t c = 0; c < C; ++c)
-      out[b] += ptr[b * C + c];
+  nnw::backend::cpu::sum_last_dim(ptr, out.data(), B, C);
  
   return Tensor(out, {B});
 }
