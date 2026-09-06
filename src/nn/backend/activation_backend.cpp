@@ -1,19 +1,7 @@
 #include "nn/backend/activation_backend.h"
 #include <cmath>
 
-#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-#include <emmintrin.h>
-#endif
-
-#if defined(NNW_ENABLE_SIMD) && (defined(__GNUC__) || defined(__clang__)) && \
-    (defined(__x86_64__) || defined(__i386__))
-#include <immintrin.h>
-#define NNW_HAS_AVX_DISPATCH 1
-#define NNW_AVX_TARGET __attribute__((target("avx,fma")))
-#else
-#define NNW_HAS_AVX_DISPATCH 0
-#define NNW_AVX_TARGET
-#endif
+#include "simd_utils.h"
 
 
 namespace nnw::backend::cpu {

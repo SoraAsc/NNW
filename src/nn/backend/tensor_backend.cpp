@@ -4,19 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
-#include <emmintrin.h>
-#endif
-
-#if defined(NNW_ENABLE_SIMD) && (defined(__GNUC__) || defined(__clang__)) && \
-    (defined(__x86_64__) || defined(__i386__))
-#include <immintrin.h>
-#define NNW_HAS_AVX_DISPATCH 1
-#define NNW_AVX_TARGET __attribute__((target("avx,fma")))
-#else
-#define NNW_HAS_AVX_DISPATCH 0
-#define NNW_AVX_TARGET
-#endif
+#include "simd_utils.h"
 
 namespace nnw::backend::cpu {
 
@@ -103,9 +91,9 @@ namespace nnw::backend::cpu {
     for (; i + 4 <= count; i += 4)
       sums = _mm_add_ps(sums, _mm_loadu_ps(input + i));
     
-    alignas(16) float lanes[4];
-    _mm_store_ps(lanes, sums);
-    result = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+  __m128 t1 = _mm_add_ps(sums, _mm_movehl_ps(sums, sums)); 
+  __m128 t2 = _mm_add_ss(t1, _mm_shuffle_ps(t1, t1, 1));
+  result = _mm_cvtss_f32(t2);
   #endif
     for (; i < count; ++i) result += input[i];
     return result;
