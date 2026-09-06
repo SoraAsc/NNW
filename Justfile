@@ -4,6 +4,7 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 # just native BUILD_DIR=/tmp/nnw-build
 BUILD_DIR := "build"
 WASM_BUILD_DIR := "build-wasm"
+TEST_BUILD_DIR := "build-test"
 PYTHON_VENV := ".venv"
 PYTHON := PYTHON_VENV + "/bin/python"
 
@@ -20,9 +21,18 @@ native-lib:
     cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON
     cmake --build {{BUILD_DIR}} --config Release --parallel
 
-# Compila a biblioteca e executa os testes sem compilar os exemplos.
-test: native-lib
-    ctest --test-dir {{BUILD_DIR}} --output-on-failure
+# Configura, compila e executa os testes em uma build isolada.
+test:
+    cmake -S . -B {{TEST_BUILD_DIR}} -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON -DBUILD_BENCHMARKS=OFF
+    cmake --build {{TEST_BUILD_DIR}} --config Release --parallel
+    ctest --test-dir {{TEST_BUILD_DIR}} --output-on-failure
+
+# Compila e executa benchmarks locais do núcleo.
+benchmark iterations="100":
+    cmake -S . -B build-benchmark -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=ON
+    cmake --build build-benchmark --config Release --parallel
+    ./build-benchmark/nn_tensor_benchmark_scalar {{iterations}}
+    ./build-benchmark/nn_tensor_benchmark_simd {{iterations}}
 
 # Executa um exemplo já compilado. Uso: just run-example xor
 run-example example: native
@@ -52,7 +62,7 @@ python-package: python-venv
 
 # Remove apenas os diretórios de build gerados pelo projeto.
 clean:
-    rm -rf {{BUILD_DIR}} {{WASM_BUILD_DIR}}
+    rm -rf {{BUILD_DIR}} {{WASM_BUILD_DIR}} {{TEST_BUILD_DIR}} build-benchmark
 
 # Mostra os comandos disponíveis.
 list:

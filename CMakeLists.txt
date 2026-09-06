@@ -89,6 +89,10 @@ else()
   # Examples
   # -----------------------
 option(BUILD_EXAMPLES "Build example executables" ON)
+option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
+  if(NNW_ENABLE_SIMD)
+    target_compile_definitions(nn PRIVATE NNW_ENABLE_SIMD=1)
+  endif()
 
   if(BUILD_EXAMPLES)
     file(GLOB EXAMPLES_SRC CONFIGURE_DEPENDS examples/*.cpp)
@@ -109,6 +113,21 @@ option(BUILD_EXAMPLES "Build example executables" ON)
       target_include_directories(nn_${TEST_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
       add_test(NAME nn_${TEST_NAME} COMMAND nn_${TEST_NAME})
     endforeach()
+  endif()
+
+  option(BUILD_BENCHMARKS "Build NNW benchmarks" OFF)
+  if(BUILD_BENCHMARKS)
+    add_library(nn_benchmark_scalar SHARED ${LIB_SRCS})
+    add_library(nn_benchmark_simd SHARED ${LIB_SRCS})
+    target_include_directories(nn_benchmark_scalar PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_include_directories(nn_benchmark_simd PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_definitions(nn_benchmark_simd PRIVATE NNW_ENABLE_SIMD=1)
+
+    add_executable(nn_tensor_benchmark_scalar benchmarks/tensor_benchmark.cpp)
+    add_executable(nn_tensor_benchmark_simd benchmarks/tensor_benchmark.cpp)
+    target_link_libraries(nn_tensor_benchmark_scalar PRIVATE nn_benchmark_scalar)
+    target_link_libraries(nn_tensor_benchmark_simd PRIVATE nn_benchmark_simd)
+    target_compile_definitions(nn_tensor_benchmark_simd PRIVATE NNW_ENABLE_SIMD=1)
   endif()
 
   # -----------------------
