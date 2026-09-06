@@ -7,7 +7,46 @@
 #include <emmintrin.h>
 #endif
 
+#if defined(NNW_ENABLE_SIMD) && (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(__x86_64__) || defined(__i386__))
+#include <immintrin.h>
+#define NNW_HAS_AVX_DISPATCH 1
+#define NNW_AVX_TARGET __attribute__((target("avx,fma")))
+#else
+#define NNW_HAS_AVX_DISPATCH 0
+#define NNW_AVX_TARGET
+#endif
+
 namespace nnw::backend::cpu {
+
+#if NNW_HAS_AVX_DISPATCH
+static bool avx_fma_available() {
+  static const bool available =
+      __builtin_cpu_supports("avx") && __builtin_cpu_supports("fma");
+  return available;
+}
+
+NNW_AVX_TARGET static void matmul_avx_fma(const float* a, const float* b,
+                                           float* out, std::size_t m,
+                                           std::size_t k, std::size_t n) {
+  std::fill(out, out + m * n, 0.0f);
+  for (std::size_t i = 0; i < m; ++i) {
+    float* out_row = out + i * n;
+    for (std::size_t k_idx = 0; k_idx < k; ++k_idx) {
+      const __m256 value_vec = _mm256_set1_ps(a[i * k + k_idx]);
+      const float* b_row = b + k_idx * n;
+      std::size_t j = 0;
+      for (; j + 8 <= n; j += 8) {
+        const __m256 current = _mm256_loadu_ps(out_row + j);
+        const __m256 values = _mm256_loadu_ps(b_row + j);
+        _mm256_storeu_ps(out_row + j,
+                         _mm256_fmadd_ps(value_vec, values, current));
+      }
+      for (; j < n; ++j) out_row[j] += a[i * k + k_idx] * b_row[j];
+    }
+  }
+}
+#endif
 
 void add(const float* a, const float* b, float* out, std::size_t count) {
   std::size_t i = 0;
@@ -97,7 +136,12 @@ void clamp(const float* input, float* out, std::size_t count,
 }
 
 void minimum(const float* a, const float* b, float* out, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) out[i] = std::min(a[i], b[i]);
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, _mm_min_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+#endif
+  for (; i < count; ++i) out[i] = std::min(a[i], b[i]);
 }
 
 void maximum(const float* a, const float* b, float* out, std::size_t count) {
@@ -124,6 +168,12 @@ void reduce_sum_rows(const float* matrix, float* out,
 
 void matmul(const float* a, const float* b, float* out,
             std::size_t m, std::size_t k, std::size_t n) {
+#if NNW_HAS_AVX_DISPATCH
+  if (avx_fma_available()) {
+    matmul_avx_fma(a, b, out, m, k, n);
+    return;
+  }
+#endif
   std::fill(out, out + m * n, 0.0f);
   for (std::size_t i = 0; i < m; ++i) {
     float* out_row = out + i * n;
@@ -167,8 +217,10 @@ void softmax(const float* input, float* out,
       result[column] = std::exp(row[column] - row_max);
       sum_exp += result[column];
     }
-    for (std::size_t column = 0; column < columns; ++column)
-      result[column] /= sum_exp;
+
+  float inv_sum = 1.0f / sum_exp;
+  for (std::size_t column = 0; column < columns; ++column)
+    result[column] *= inv_sum;
   }
 }
 
