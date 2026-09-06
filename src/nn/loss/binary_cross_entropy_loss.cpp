@@ -1,4 +1,5 @@
 #include "nn/loss/binary_cross_entropy_loss.h"
+#include "nn/backend/loss_backend.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -15,26 +16,14 @@ void validate(const Tensor& predicted, const Tensor& target) {
 
 float BinaryCrossEntropyLoss::forward(const Tensor& predicted, const Tensor& target) {
   validate(predicted, target);
-  const float* p = predicted.data();
-  const float* y = target.data();
-  float total = 0.0f;
-  for (size_t i = 0; i < predicted.numel(); ++i) {
-    const float probability = std::clamp(p[i], EPS, 1.0f - EPS);
-    total += -y[i] * std::log(probability) - (1.0f - y[i]) * std::log(1.0f - probability);
-  }
-  return total / static_cast<float>(predicted.numel());
+  return nnw::backend::cpu::binary_cross_entropy(
+      predicted.data(), target.data(), predicted.numel(), EPS);
 }
 
 Tensor BinaryCrossEntropyLoss::backward(const Tensor& predicted, const Tensor& target) {
   validate(predicted, target);
   Tensor gradient(predicted.shape());
-  const float* p = predicted.data();
-  const float* y = target.data();
-  float* g = gradient.data();
-  const float scale = 1.0f / static_cast<float>(predicted.numel());
-  for (size_t i = 0; i < predicted.numel(); ++i) {
-    const float probability = std::clamp(p[i], EPS, 1.0f - EPS);
-    g[i] = ((probability - y[i]) / (probability * (1.0f - probability))) * scale;
-  }
+  nnw::backend::cpu::binary_cross_entropy_backward(
+      predicted.data(), target.data(), gradient.data(), predicted.numel(), EPS);
   return gradient;
 }

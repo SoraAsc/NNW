@@ -1,4 +1,5 @@
 #include "nn/training/optimizer/adamw_optimizer.h"
+#include "nn/backend/optimizer_backend.h"
 #include <cmath>
 #include <stdexcept>
 
@@ -50,27 +51,10 @@ void AdamW::step() {
       float* m_data = mom.m.data();
       float* v_data = mom.v.data();
 
-      for (size_t i = 0; i < n; ++i) {
-        float grad = g_data[i];
-
-        // update biased first and second moments
-        m_data[i] = m_beta1 * m_data[i] + one_minus_beta1 * grad;
-        v_data[i] = m_beta2 * v_data[i] + one_minus_beta2 * (grad * grad);
-
-        // bias-corrected estimates
-        float m_hat = m_data[i] / bias_correction1;
-        float v_hat = v_data[i] / bias_correction2;
-
-        float denom = std::sqrt(v_hat) + m_eps;
-
-        // decoupled weight decay (AdamW)
-        float wd_term = m_weight_decay * p_data[i];
-
-        float update = (m_hat / denom) + wd_term;
-
-        // parameter update
-        p_data[i] -= m_learning_rate * update;
-      }
+      nnw::backend::cpu::adamw_update(
+          p_data, g_data, m_data, v_data, n, m_beta1, m_beta2,
+          one_minus_beta1, one_minus_beta2, bias_correction1,
+          bias_correction2, m_eps, m_learning_rate, m_weight_decay);
     }
   }
 }

@@ -125,9 +125,14 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
 
     add_executable(nn_tensor_benchmark_scalar benchmarks/tensor_benchmark.cpp)
     add_executable(nn_tensor_benchmark_simd benchmarks/tensor_benchmark.cpp)
+    add_executable(nn_training_benchmark_scalar benchmarks/training_benchmark.cpp)
+    add_executable(nn_training_benchmark_simd benchmarks/training_benchmark.cpp)
     target_link_libraries(nn_tensor_benchmark_scalar PRIVATE nn_benchmark_scalar)
     target_link_libraries(nn_tensor_benchmark_simd PRIVATE nn_benchmark_simd)
+    target_link_libraries(nn_training_benchmark_scalar PRIVATE nn_benchmark_scalar)
+    target_link_libraries(nn_training_benchmark_simd PRIVATE nn_benchmark_simd)
     target_compile_definitions(nn_tensor_benchmark_simd PRIVATE NNW_ENABLE_SIMD=1)
+    target_compile_definitions(nn_training_benchmark_simd PRIVATE NNW_ENABLE_SIMD=1)
   endif()
 
   # -----------------------

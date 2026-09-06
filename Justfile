@@ -33,6 +33,8 @@ benchmark iterations="100":
     cmake --build build-benchmark --config Release --parallel
     ./build-benchmark/nn_tensor_benchmark_scalar {{iterations}}
     ./build-benchmark/nn_tensor_benchmark_simd {{iterations}}
+    ./build-benchmark/nn_training_benchmark_scalar {{iterations}}
+    ./build-benchmark/nn_training_benchmark_simd {{iterations}}
 
 # Executa um exemplo já compilado. Uso: just run-example xor
 run-example example: native

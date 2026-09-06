@@ -1,4 +1,5 @@
-#include "nn/backend/cpu_backend.h"
+#include "nn/backend/tensor_backend.h"
+#include "nn/backend/optimizer_backend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -222,6 +223,32 @@ void softmax(const float* input, float* out,
   for (std::size_t column = 0; column < columns; ++column)
     result[column] *= inv_sum;
   }
+}
+
+void add_scalar_inplace(float* values, float scalar, std::size_t count) {
+  for (std::size_t i = 0; i < count; ++i) values[i] += scalar;
+}
+
+void sub_scalar_inplace(float* values, float scalar, std::size_t count) {
+  for (std::size_t i = 0; i < count; ++i) values[i] -= scalar;
+}
+
+void transpose(const float* input, float* out, std::size_t rows, std::size_t columns) {
+  for (std::size_t row = 0; row < rows; ++row)
+    for (std::size_t column = 0; column < columns; ++column)
+      out[column * rows + row] = input[row * columns + column];
+}
+
+float std_val(const float* input, std::size_t count) {
+  float mean_value = 0.0f;
+  for (std::size_t i = 0; i < count; ++i) mean_value += input[i];
+  mean_value /= static_cast<float>(count);
+  float sum_squared = 0.0f;
+  for (std::size_t i = 0; i < count; ++i) {
+    const float difference = input[i] - mean_value;
+    sum_squared += difference * difference;
+  }
+  return std::sqrt(sum_squared / static_cast<float>(count));
 }
 
 } // namespace nnw::backend::cpu

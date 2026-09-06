@@ -1,4 +1,5 @@
 #include "nn/layers/dense_layer.h"
+#include "nn/backend/optimizer_backend.h"
 #include <random>
 #include <sstream>
 #include <iomanip>
@@ -55,11 +56,11 @@ void DenseLayer::update(float learning_rate) {
   // b := b - lr * db
   float* weights_data = weights.data();
   const float* grad_w_data = grad_weights.data();
-  for (size_t i = 0; i < weights.numel(); ++i) weights_data[i] -= learning_rate * grad_w_data[i];
+  nnw::backend::cpu::sgd_update(weights_data, grad_w_data, learning_rate, weights.numel());
   
   float* biases_data = biases.data();
   const float* grad_b_data = grad_biases.data();
-  for (size_t i = 0; i < biases.numel(); ++i) biases_data[i] -= learning_rate * grad_b_data[i];
+  nnw::backend::cpu::sgd_update(biases_data, grad_b_data, learning_rate, biases.numel());
 };
 
 void DenseLayer::zero_grad() {

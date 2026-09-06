@@ -1,5 +1,5 @@
 #include "nn/tensor.h"
-#include "nn/backend/cpu_backend.h"
+#include "nn/backend/tensor_backend.h"
 #include <stdexcept>
 #include <cmath>
 #include <limits>
@@ -33,11 +33,11 @@ void Tensor::fill(float value) {
 }
 
 void Tensor::add_scalar_inplace(float scalar) {
-  for (float& val : m_data) val += scalar;
+  nnw::backend::cpu::add_scalar_inplace(m_data.data(), scalar, m_data.size());
 }
 
 void Tensor::sub_scalar_inplace(float scalar) {
-  for (float& val : m_data) val -= scalar;
+  nnw::backend::cpu::sub_scalar_inplace(m_data.data(), scalar, m_data.size());
 }
 
 // Returns the sub-tensor at index `row` along axis 0.
@@ -280,10 +280,7 @@ Tensor Tensor::transpose(const Tensor& a) {
   std::vector<size_t> result_shape = {a.m_shape[1], a.m_shape[0]};
   Tensor result(result_shape);
   
-  for (size_t i = 0; i < a.m_shape[0]; ++i) {
-    for (size_t j = 0; j < a.m_shape[1]; ++j)
-      result.m_data[j * result_shape[1] + i] = a.m_data[i * a.m_shape[1] + j];
-  }
+  nnw::backend::cpu::transpose(a.data(), result.data(), a.m_shape[0], a.m_shape[1]);
   return result;
 }
 
@@ -342,16 +339,7 @@ Tensor Tensor::from_scalar(float value) {
 
 float Tensor::std_val(const Tensor& a) {
   if (a.numel() == 0) throw std::invalid_argument("std_val: empty tensor");
-  float m = Tensor::mean(a);
-  float acc = 0.0f;
-  const float* ptr = a.data();
-  size_t n = a.numel();
-  for (size_t i = 0; i < n; ++i)
-  {
-    float d = ptr[i] - m;
-    acc += d * d;
-  }
-  return std::sqrt(acc / static_cast<float>(n));
+  return nnw::backend::cpu::std_val(a.data(), a.numel());
 }
 
 Tensor Tensor::softmax(const Tensor& a) {
