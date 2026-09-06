@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.15)
 project(NeuralWrapper LANGUAGES CXX)
 
+include(CTest)
+
 # -----------------------
 # Global Settings
 # -----------------------
@@ -86,7 +88,7 @@ else()
   # -----------------------
   # Examples
   # -----------------------
-  option(BUILD_EXAMPLES "Build example executables" ON)
+option(BUILD_EXAMPLES "Build example executables" ON)
 
   if(BUILD_EXAMPLES)
     file(GLOB EXAMPLES_SRC CONFIGURE_DEPENDS examples/*.cpp)
@@ -94,6 +96,17 @@ else()
       get_filename_component(EXAMPLE_NAME ${EXAMPLE_SRC} NAME_WE)
       add_executable(${EXAMPLE_NAME} ${EXAMPLE_SRC})
       target_link_libraries(${EXAMPLE_NAME} PRIVATE nn)
+    endforeach()
+  endif()
+
+  option(BUILD_TESTS "Build NNW tests" ON)
+  if(BUILD_TESTS)
+    set(NNW_TEST_SOURCES tensor_tests activation_tests loss_tests dense_layer_tests model_tests)
+    foreach(TEST_NAME ${NNW_TEST_SOURCES})
+      add_executable(nn_${TEST_NAME} tests/${TEST_NAME}.cpp)
+      target_link_libraries(nn_${TEST_NAME} PRIVATE nn)
+      target_include_directories(nn_${TEST_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+      add_test(NAME nn_${TEST_NAME} COMMAND nn_${TEST_NAME})
     endforeach()
   endif()
 

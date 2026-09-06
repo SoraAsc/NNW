@@ -17,11 +17,15 @@ native:
 
 # Configura e compila somente a biblioteca nativa.
 native-lib:
-    cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=OFF
+    cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON
     cmake --build {{BUILD_DIR}} --config Release --parallel
 
+# Compila a biblioteca e executa os testes sem compilar os exemplos.
+test: native-lib
+    ctest --test-dir {{BUILD_DIR}} --output-on-failure
+
 # Executa um exemplo já compilado. Uso: just run-example xor
-run-example example:
+run-example example: native
     ./{{BUILD_DIR}}/{{example}}
 
 # Configura e compila os artefatos WebAssembly.
@@ -30,11 +34,11 @@ wasm:
     cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
 
 # Compila o pacote TypeScript usando o runtime WebAssembly existente.
-typescript:
+typescript: wasm
     cd bindings/typescript && pnpm install --frozen-lockfile && pnpm build
 
 # Compila o pacote TypeScript e copia os artefatos WebAssembly para dist.
-typescript-full:
+typescript-full: wasm
     cd bindings/typescript && pnpm install --frozen-lockfile && pnpm build:full
 
 # Cria a virtualenv Python local, caso ainda não exista.
