@@ -44,6 +44,16 @@ int main() {
   failures += !(reshaped_view.shape() == std::vector<size_t>({2, 2}));
   failures += !check_close(reshaped_view.row_view(1)[0], 3.0f, 1e-6f,
                            "TensorView reshape row");
+  failures += !check_close(a.view({2, 2}).at({1, 0}), 3.0f, 1e-6f,
+                           "TensorView multidimensional access");
+
+  threw = false;
+  try { 
+    (void)a.view({2, 2}).at({2, 0}); 
+  } catch (const std::out_of_range&) { 
+    threw = true; 
+  }
+  failures += !threw;
 
   TensorView mutable_view = a.view(1, {3});
   mutable_view[0] = 20.0f;

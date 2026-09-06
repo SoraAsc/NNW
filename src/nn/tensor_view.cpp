@@ -72,3 +72,27 @@ const float& TensorView::operator[](std::size_t index) const {
   if (index >= m_numel) throw std::out_of_range("TensorView index out of bounds");
   return m_const_data[index];
 }
+
+float& TensorView::at(const std::vector<std::size_t>& indices) {
+  if (indices.size() != m_shape.size())
+    throw std::invalid_argument("TensorView indices rank does not match shape");
+  std::size_t offset = 0;
+  for (std::size_t axis = 0; axis < m_shape.size(); ++axis) {
+    if (indices[axis] >= m_shape[axis])
+      throw std::out_of_range("TensorView index out of bounds");
+    offset = offset * m_shape[axis] + indices[axis];
+  }
+  return (*this)[offset];
+}
+
+const float& TensorView::at(const std::vector<std::size_t>& indices) const {
+  if (indices.size() != m_shape.size())
+    throw std::invalid_argument("TensorView indices rank does not match shape");
+  std::size_t offset = 0;
+  for (std::size_t axis = 0; axis < m_shape.size(); ++axis) {
+    if (indices[axis] >= m_shape[axis])
+      throw std::out_of_range("TensorView index out of bounds");
+    offset = offset * m_shape[axis] + indices[axis];
+  }
+  return (*this)[offset];
+}

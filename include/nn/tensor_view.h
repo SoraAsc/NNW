@@ -21,6 +21,8 @@ public:
 
   float& operator[](std::size_t index);
   const float& operator[](std::size_t index) const;
+  float& at(const std::vector<std::size_t>& indices);
+  const float& at(const std::vector<std::size_t>& indices) const;
 
 private:
   friend class Tensor;
