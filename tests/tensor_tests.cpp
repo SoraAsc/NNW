@@ -33,6 +33,18 @@ int main() {
   }
   failures += !threw;
 
+  TensorView row_view = a.row_view(1);
+  failures += !(row_view.shape() == std::vector<size_t>({2}));
+  failures += !check_close(row_view[0], 3.0f, 1e-6f, "Tensor row_view");
+
+  TensorView nested_view = a.view({2, 2}).subview(2, {2});
+  failures += !check_close(nested_view[0], 3.0f, 1e-6f, "TensorView subview");
+
+  TensorView reshaped_view = a.view({4}).reshape({2, 2});
+  failures += !(reshaped_view.shape() == std::vector<size_t>({2, 2}));
+  failures += !check_close(reshaped_view.row_view(1)[0], 3.0f, 1e-6f,
+                           "TensorView reshape row");
+
   TensorView mutable_view = a.view(1, {3});
   mutable_view[0] = 20.0f;
 

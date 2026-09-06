@@ -176,6 +176,24 @@ TensorView Tensor::view(size_t offset, const std::vector<size_t>& shape) const {
   return TensorView(m_data.data() + offset, shape, elements);
 }
 
+TensorView Tensor::row_view(size_t row) {
+  if (m_shape.empty() || row >= m_shape[0])
+    throw std::out_of_range("Tensor row_view index out of bounds");
+  const size_t row_numel = numel() / m_shape[0];
+  std::vector<size_t> row_shape(m_shape.begin() + 1, m_shape.end());
+  if (row_shape.empty()) row_shape = {1};
+  return view(row * row_numel, row_shape);
+}
+
+TensorView Tensor::row_view(size_t row) const {
+  if (m_shape.empty() || row >= m_shape[0])
+    throw std::out_of_range("Tensor row_view index out of bounds");
+  const size_t row_numel = numel() / m_shape[0];
+  std::vector<size_t> row_shape(m_shape.begin() + 1, m_shape.end());
+  if (row_shape.empty()) row_shape = {1};
+  return view(row * row_numel, row_shape);
+}
+
 // Helper functions for common tensor operations
 
 Tensor Tensor::add_rowwise(const Tensor& a, const Tensor& rowVec) {

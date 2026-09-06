@@ -14,6 +14,11 @@ public:
   const std::vector<std::size_t>& shape() const;
   std::size_t numel() const;
 
+  TensorView subview(std::size_t offset,
+                     const std::vector<std::size_t>& shape) const;
+  TensorView reshape(const std::vector<std::size_t>& shape) const;
+  TensorView row_view(std::size_t row) const;
+
   float& operator[](std::size_t index);
   const float& operator[](std::size_t index) const;
 

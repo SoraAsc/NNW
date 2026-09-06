@@ -20,6 +20,8 @@ public:
   TensorView view(const std::vector<size_t>& shape) const;
   TensorView view(size_t offset, const std::vector<size_t>& shape);
   TensorView view(size_t offset, const std::vector<size_t>& shape) const;
+  TensorView row_view(size_t row);
+  TensorView row_view(size_t row) const;
 
   void zero();
   void fill(float value);
