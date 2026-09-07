@@ -75,6 +75,10 @@ std::vector<std::pair<Tensor*, Tensor*>> DenseLayer::get_parameters() {
   return out;
 }
 
+std::vector<std::string> DenseLayer::parameter_names() const {
+  return {"weights", "bias"};
+}
+
 std::string DenseLayer::info() {
   std::ostringstream oss;
   oss << "Dense Layer: ";

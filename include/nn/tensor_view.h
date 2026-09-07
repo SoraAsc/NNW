@@ -8,6 +8,10 @@
 class TensorView {
 public:
   TensorView() = default;
+  TensorView(float* data, const std::vector<std::size_t>& shape,
+             std::size_t numel);
+  TensorView(const float* data, const std::vector<std::size_t>& shape,
+             std::size_t numel);
 
   float* data();
   const float* data() const;
@@ -26,10 +30,6 @@ public:
 
 private:
   friend class Tensor;
-  TensorView(float* data, const std::vector<std::size_t>& shape,
-             std::size_t numel);
-  TensorView(const float* data, const std::vector<std::size_t>& shape,
-             std::size_t numel);
 
   float* m_data = nullptr;
   const float* m_const_data = nullptr;

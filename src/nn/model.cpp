@@ -35,3 +35,46 @@ void Model::reset_parameters() {
 std::vector<std::unique_ptr<Layer>>& Model::layers() {
   return m_layers;
 }
+
+const std::vector<std::unique_ptr<Layer>>& Model::layers() const {
+  return m_layers;
+}
+
+ModelInfo Model::inspect() const {
+  ModelInfo result;
+  for (const auto& layer : m_layers) {
+    LayerInfo info;
+    info.name = layer->info();
+    info.description = layer->detailed_info();
+    info.parameter_names = layer->parameter_names();
+    for (const auto& parameter : const_cast<Layer*>(layer.get())->get_parameters())
+      if (parameter.first) info.parameter_count += parameter.first->numel();
+    result.total_parameters += info.parameter_count;
+    result.layers.push_back(std::move(info));
+  }
+  return result;
+}
+
+ModelState Model::inspect_state() {
+  ModelState result;
+  for (const auto& layer : m_layers) {
+    LayerState state;
+    state.info.name = layer->info();
+    state.info.description = layer->detailed_info();
+    state.parameter_names = layer->parameter_names();
+    state.gradient_names = state.parameter_names;
+    for (const auto& parameter : layer->get_parameters()) {
+      if (parameter.first) {
+        state.info.parameter_count += parameter.first->numel();
+        state.parameters.emplace_back(parameter.first->data(), parameter.first->shape(),
+                                      parameter.first->numel());
+      }
+      if (parameter.second)
+        state.gradients.emplace_back(parameter.second->data(), parameter.second->shape(),
+                                     parameter.second->numel());
+    }
+    result.total_parameters += state.info.parameter_count;
+    result.layers.push_back(std::move(state));
+  }
+  return result;
+}

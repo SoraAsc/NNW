@@ -1,5 +1,6 @@
 #pragma once
 #include "layers/layer.h"
+#include "nn/model_inspector.h"
 #include <memory>
 
 class Model {
@@ -15,6 +16,9 @@ public:
   void reset_parameters();
 
   std::vector<std::unique_ptr<Layer>>& layers();
+  const std::vector<std::unique_ptr<Layer>>& layers() const;
+  ModelInfo inspect() const;
+  ModelState inspect_state();
 private:
   std::vector<std::unique_ptr<Layer>> m_layers;
 };
