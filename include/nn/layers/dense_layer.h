@@ -12,6 +12,8 @@ public:
   void reset_parameters() override;
   std::vector<std::pair<Tensor*, Tensor*>> get_parameters() override; // weights/biases and their gradients
   std::vector<std::string> parameter_names() const override;
+  TensorView input_view() const override;
+  TensorView output_view() const override;
   std::string info() override;
   std::string detailed_info() override;
   ~DenseLayer();

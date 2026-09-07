@@ -25,6 +25,7 @@ public:
 
   // Train directly from already batched, contiguous tensors.
   float train_batch(const Tensor& batch_inputs, const Tensor& batch_targets);
+  void on_update(TrainingUpdateCallback callback);
 
   Model* get_model() { return m_model; }
 private:
@@ -33,5 +34,8 @@ private:
   Optimizer* m_optimizer;
   TrainerConfig m_config;
   std::mt19937 m_rng;
+  std::size_t m_step = 0;
+  std::size_t m_epoch = 0;
+  TrainingUpdateCallback m_update_callback;
 
 };

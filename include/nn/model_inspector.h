@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include <functional>
 
 struct TensorStats {
   std::size_t count = 0;
@@ -31,11 +32,24 @@ struct LayerState {
   std::vector<std::string> gradient_names;
   std::vector<TensorView> parameters;
   std::vector<TensorView> gradients;
+  TensorView input;
+  TensorView output;
   std::vector<TensorStats> parameter_stats;
   std::vector<TensorStats> gradient_stats;
+  TensorStats input_stats;
+  TensorStats output_stats;
 };
 
 struct ModelState {
   std::vector<LayerState> layers;
   std::size_t total_parameters = 0;
 };
+
+struct TrainingUpdate {
+  std::size_t step = 0;
+  std::size_t epoch = 0;
+  float loss = 0.0f;
+  ModelState state;
+};
+
+using TrainingUpdateCallback = std::function<void(const TrainingUpdate&)>;

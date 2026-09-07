@@ -79,6 +79,16 @@ std::vector<std::string> DenseLayer::parameter_names() const {
   return {"weights", "bias"};
 }
 
+TensorView DenseLayer::input_view() const {
+  if (input_cache.numel() == 0) return {};
+  return TensorView(input_cache.data(), input_cache.shape(), input_cache.numel());
+}
+
+TensorView DenseLayer::output_view() const {
+  if (output_cache.numel() == 0) return {};
+  return TensorView(output_cache.data(), output_cache.shape(), output_cache.numel());
+}
+
 std::string DenseLayer::info() {
   std::ostringstream oss;
   oss << "Dense Layer: ";

@@ -28,7 +28,21 @@ float Trainer::train_batch(const Tensor& inputs, const Tensor& targets) {
 
   m_optimizer->step(); // Update parameters
 
+  ++m_step;
+  if (m_update_callback) {
+    TrainingUpdate update;
+    update.step = m_step;
+    update.epoch = m_epoch;
+    update.loss = loss_value;
+    update.state = m_model->inspect_state();
+    m_update_callback(update);
+  }
+
   return loss_value;
+}
+
+void Trainer::on_update(TrainingUpdateCallback callback) {
+  m_update_callback = std::move(callback);
 }
 
 void Trainer::train(const Tensor& inputs, const Tensor& targets) {
@@ -38,6 +52,7 @@ void Trainer::train(const Tensor& inputs, const Tensor& targets) {
 float Trainer::train_epochs(const Tensor& inputs, const Tensor& targets) {
   float final_loss = 0.0f;
   for (size_t epoch = 0; epoch < m_config.epochs; ++epoch) {
+    m_epoch = epoch;
     final_loss = train_epoch(inputs, targets);
   }
   return final_loss;

@@ -27,6 +27,15 @@ static int train_with_optimizer(bool adamw) {
   config.batch_size = 2;
   config.shuffle = false;
   Trainer trainer(&model, &loss, optimizer.get(), config);
+  size_t callback_count = 0;
+  size_t last_step = 0;
+  float callback_loss = -1.0f;
+  trainer.on_update([&](const TrainingUpdate& update) {
+    ++callback_count;
+    last_step = update.step;
+    callback_loss = update.loss;
+    if (update.state.layers.empty()) callback_loss = -2.0f;
+  });
 
   const Tensor inputs(std::vector<float>{0.0f, 1.0f}, {2, 1});
   const Tensor targets(std::vector<float>{0.0f, 1.0f}, {2, 1});
@@ -35,6 +44,8 @@ static int train_with_optimizer(bool adamw) {
       Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
       Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));
   trainer.train_epochs(inputs, targets);
+  if (callback_count != config.epochs || last_step != config.epochs || callback_loss < 0.0f)
+    return 1;
   const float after = loss.forward(model.forward(
       Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
       Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));

@@ -90,6 +90,10 @@ ModelState Model::inspect_state() {
     state.info.description = layer->detailed_info();
     state.parameter_names = layer->parameter_names();
     state.gradient_names = state.parameter_names;
+    state.input = layer->input_view();
+    state.output = layer->output_view();
+    if (state.input.numel() != 0) state.input_stats = stats_for(state.input);
+    if (state.output.numel() != 0) state.output_stats = stats_for(state.output);
     for (const auto& parameter : layer->get_parameters()) {
       if (parameter.first) {
         state.info.parameter_count += parameter.first->numel();
