@@ -145,28 +145,17 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss,
 
 void nn_free_trainer(NN_Trainer* trainer) { delete trainer; }
 
-// Helper
-static Tensor make_tensor_from_row(const float* base, size_t stride_elems, size_t row, size_t dim) {
-  Tensor t({dim});
-  std::memcpy(t.data(), base + row*stride_elems, sizeof(float)*dim);
-  return t;
-}
-
 float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim) {
   nn_clear_last_error();
   if (!trainer || !trainer->impl || !x || !y || n_samples == 0 || x_dim == 0 || y_dim == 0) {
     set_error("Invalid trainer, data pointer, sample count, or dimension"); return 0.0f;
   }
   try {
-  std::vector<Tensor> vin; vin.reserve(n_samples);
-  std::vector<Tensor> vtar; vtar.reserve(n_samples);
-
-  for(size_t i = 0; i < n_samples; ++i) {
-    vin.emplace_back(make_tensor_from_row(x, x_dim, i, x_dim));
-    vtar.emplace_back(make_tensor_from_row(y, y_dim, i, y_dim));
-  }
-
-  return trainer->impl->train_epochs(vin, vtar);
+  Tensor inputs({n_samples, x_dim});
+  Tensor targets({n_samples, y_dim});
+  std::memcpy(inputs.data(), x, sizeof(float) * n_samples * x_dim);
+  std::memcpy(targets.data(), y, sizeof(float) * n_samples * y_dim);
+  return trainer->impl->train_epochs(inputs, targets);
   } catch (const std::exception& e) { set_error(e.what()); return 0.0f; }
 }
 

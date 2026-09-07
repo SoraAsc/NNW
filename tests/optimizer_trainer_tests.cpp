@@ -28,14 +28,8 @@ static int train_with_optimizer(bool adamw) {
   config.shuffle = false;
   Trainer trainer(&model, &loss, optimizer.get(), config);
 
-  const std::vector<Tensor> inputs = {
-      Tensor(std::vector<float>{0.0f}, {1}),
-      Tensor(std::vector<float>{1.0f}, {1})
-  };
-  const std::vector<Tensor> targets = {
-      Tensor(std::vector<float>{0.0f}, {1}),
-      Tensor(std::vector<float>{1.0f}, {1})
-  };
+  const Tensor inputs(std::vector<float>{0.0f, 1.0f}, {2, 1});
+  const Tensor targets(std::vector<float>{0.0f, 1.0f}, {2, 1});
 
   const float before = loss.forward(model.forward(
       Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
@@ -47,9 +41,45 @@ static int train_with_optimizer(bool adamw) {
   return after < before ? 0 : 1;
 }
 
+static int train_direct_batch() {
+  Model model;
+  model.add_layer(std::make_unique<DenseLayer>(1, 1, ActivationType::LINEAR));
+  for (const auto& layer : model.layers())
+    for (auto& [parameter, gradient] : layer->get_parameters()) {
+      (void)gradient;
+      parameter->zero();
+    }
+  MSELoss loss;
+  SGD optimizer(model, 0.05f);
+  TrainerConfig config;
+  config.shuffle = false;
+  Trainer trainer(&model, &loss, &optimizer, config);
+  Tensor inputs(std::vector<float>{0.0f, 1.0f}, {2, 1});
+  Tensor targets(std::vector<float>{0.0f, 1.0f}, {2, 1});
+  const float before = loss.forward(model.forward(inputs), targets);
+  trainer.train_batch(inputs, targets);
+  const float after = loss.forward(model.forward(inputs), targets);
+  return after < before ? 0 : 1;
+}
+
+static int reject_invalid_batches() {
+  Model model;
+  model.add_layer(std::make_unique<DenseLayer>(1, 1, ActivationType::LINEAR));
+  MSELoss loss;
+  SGD optimizer(model, 0.01f);
+  Trainer trainer(&model, &loss, &optimizer);
+  bool threw = false;
+  try {
+    trainer.train_batch(Tensor({2, 1}), Tensor({1, 1}));
+  } catch (const std::invalid_argument&) { threw = true; }
+  return threw ? 0 : 1;
+}
+
 int main() {
   int failures = 0;
   failures += train_with_optimizer(false);
   failures += train_with_optimizer(true);
+  failures += train_direct_batch();
+  failures += reject_invalid_batches();
   return finish_tests(failures);
 }

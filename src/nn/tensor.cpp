@@ -41,27 +41,6 @@ void Tensor::sub_scalar_inplace(float scalar) {
   nnw::backend::cpu::sub_scalar_inplace(m_data.data(), scalar, m_data.size());
 }
 
-// Returns the sub-tensor at index `row` along axis 0.
-// Shape [d0, d1, ..., dk] → result shape [d1, ..., dk]
-Tensor Tensor::get_row(size_t row) const {
-  const auto& s = m_shape;
-  if (s.empty()) throw std::runtime_error("get_row: tensor has no shape");
-  if (row >= s[0]) throw std::out_of_range("get_row: row index out of bounds");
- 
-  // Row stride = product of all dims except the first
-  size_t row_stride = numel() / s[0];
- 
-  // Build child shape  (drop leading dim)
-  std::vector<size_t> child_shape(s.begin() + 1, s.end());
-  if (child_shape.empty()) child_shape = {1}; // scalar row → shape {1}
- 
-  std::vector<float> child_data(
-    m_data.begin() + row * row_stride,
-    m_data.begin() + row * row_stride + row_stride);
- 
-  return Tensor(child_data, child_shape);
-}
-
 void Tensor::set_row(size_t row, const Tensor& src) {
   const auto& s = m_shape;
   if (s.empty()) throw std::runtime_error("set_row: tensor has no shape");

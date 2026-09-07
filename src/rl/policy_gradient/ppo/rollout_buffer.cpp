@@ -95,9 +95,9 @@ void RolloutBuffer::compute_returns_and_advantages(
   std::vector<float> last_val(next_value.data(), next_value.data() + num_environments);
 
   for (int t = static_cast<int>(current_step) - 1; t >= 0; --t) {
-    Tensor V_row = values.get_row(t);
-    Tensor r_row = rewards.get_row(t);
-    Tensor done_row = is_terminals.get_row(t);
+    TensorView V_row = values.row_view(t);
+    TensorView r_row = rewards.row_view(t);
+    TensorView done_row = is_terminals.row_view(t);
 
     const float* V = V_row.data();
     const float* r = r_row.data();
@@ -146,7 +146,12 @@ std::vector<TransitionBatch> RolloutBuffer::get_shuffled_minibatches(size_t batc
   {
     size_t step = flat_idx / num_environments;
     size_t env = flat_idx % num_environments;
-    return buf.get_row(step).get_row(env);
+    TensorView step_view = buf.row_view(step);
+    TensorView env_view = step_view.row_view(env);
+    const TensorView& read_only_view = env_view;
+    return Tensor(std::vector<float>(read_only_view.data(),
+                                     read_only_view.data() + read_only_view.numel()),
+                  env_view.shape());
   };
 
   // Pre-measure element sizes from the first index

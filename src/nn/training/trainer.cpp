@@ -7,29 +7,15 @@ Trainer::Trainer(Model* model, Loss* loss, Optimizer* optimizer, const TrainerCo
 
 Trainer::~Trainer() = default;
 
-Tensor Trainer::stack_batch(const std::vector<Tensor>& samples, size_t start, size_t end) {
-  if (start >= end || end > samples.size()) throw std::out_of_range("Invalid batch indices");
-  size_t batch_size = end - start;
-  const std::vector<size_t>& sample_shape = samples[start].shape();
-  std::vector<size_t> batch_shape = sample_shape;
-  batch_shape.insert(batch_shape.begin(), batch_size); // Prepend batch size
-
-  Tensor batch(batch_shape);
-  float* batch_data = batch.data();
-  size_t sample_numel = samples[start].numel();
-
-  for (size_t i = 0; i < batch_size; ++i) {
-    if (samples[start + i].shape() != sample_shape) throw std::invalid_argument("Inconsistent sample shapes in batch");
-    std::copy(samples[start + i].data(), samples[start + i].data() + sample_numel, batch_data + i * sample_numel);
-  }
-  return batch;
-}
-
-float Trainer::train_batch(const std::vector<Tensor>& batch_inputs, const std::vector<Tensor>& batch_targets) {
-  if (batch_inputs.size() != batch_targets.size()) throw std::invalid_argument("Mismatched batch input and target sizes");
-  size_t batch_size = batch_inputs.size();
-  Tensor inputs = stack_batch(batch_inputs, 0, batch_size);
-  Tensor targets = stack_batch(batch_targets, 0, batch_size);
+float Trainer::train_batch(const Tensor& inputs, const Tensor& targets) {
+  if (inputs.shape().empty() || targets.shape().empty())
+    throw std::invalid_argument("Batched inputs and targets must have a batch dimension");
+  if (inputs.numel() == 0 || targets.numel() == 0)
+    throw std::invalid_argument("Batched inputs and targets cannot be empty");
+  if (inputs.shape()[0] != targets.shape()[0])
+    throw std::invalid_argument("Batched inputs and targets must have the same batch size");
+  if (inputs.shape()[0] == 0)
+    throw std::invalid_argument("Batch size must be greater than zero");
 
   m_optimizer->zero_grad();
   // Forward pass
@@ -45,11 +31,11 @@ float Trainer::train_batch(const std::vector<Tensor>& batch_inputs, const std::v
   return loss_value;
 }
 
-void Trainer::train(const std::vector<Tensor>& inputs, const std::vector<Tensor>& targets) {
+void Trainer::train(const Tensor& inputs, const Tensor& targets) {
   train_epochs(inputs, targets);
 }
 
-float Trainer::train_epochs(const std::vector<Tensor>& inputs, const std::vector<Tensor>& targets) {
+float Trainer::train_epochs(const Tensor& inputs, const Tensor& targets) {
   float final_loss = 0.0f;
   for (size_t epoch = 0; epoch < m_config.epochs; ++epoch) {
     final_loss = train_epoch(inputs, targets);
@@ -57,10 +43,14 @@ float Trainer::train_epochs(const std::vector<Tensor>& inputs, const std::vector
   return final_loss;
 }
 
-float Trainer::train_epoch(const std::vector<Tensor>& inputs, const std::vector<Tensor>& targets) {
-  if (inputs.size() != targets.size()) throw std::invalid_argument("Mismatched input and target sizes");
-  if (inputs.empty()) throw std::invalid_argument("Training dataset cannot be empty");
-  size_t dataset_size = inputs.size();
+float Trainer::train_epoch(const Tensor& inputs, const Tensor& targets) {
+  if (inputs.shape().empty() || targets.shape().empty() || inputs.shape()[0] == 0)
+    throw std::invalid_argument("Training dataset cannot be empty");
+  if (inputs.shape()[0] != targets.shape()[0])
+    throw std::invalid_argument("Mismatched input and target batch sizes");
+  if (inputs.numel() == 0 || targets.numel() == 0)
+    throw std::invalid_argument("Training tensors cannot be empty");
+  size_t dataset_size = inputs.shape()[0];
   size_t batch_size = std::max<size_t>(1, m_config.batch_size);
   size_t num_batches = (dataset_size + batch_size - 1) / batch_size;
 
@@ -74,13 +64,8 @@ float Trainer::train_epoch(const std::vector<Tensor>& inputs, const std::vector<
     size_t start = batch_idx * batch_size;
     size_t end = std::min(start + batch_size, dataset_size);
 
-    std::vector<Tensor> batch_inputs, batch_targets;
-    for (size_t i = start; i < end; ++i) {
-      batch_inputs.push_back(inputs[indices[i]]);
-      batch_targets.push_back(targets[indices[i]]);
-    }
-
-    epoch_loss += train_batch(batch_inputs, batch_targets);
+    std::vector<size_t> batch_indices(indices.begin() + start, indices.begin() + end);
+    epoch_loss += train_batch(inputs.gather(batch_indices), targets.gather(batch_indices));
   }
   return epoch_loss / static_cast<float>(num_batches);
 }

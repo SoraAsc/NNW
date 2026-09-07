@@ -30,10 +30,6 @@ public:
   void add_scalar_inplace(float scalar);
   void sub_scalar_inplace(float scalar);
 
-  // Row access on the leading dimension (works for any rank ≥ 1)
-  // A "row" here means the sub-tensor at index `row` along axis 0.
-  // e.g. tensor shape [T, E, D] → get_row(t) returns shape [E, D]
-  Tensor get_row(size_t row) const;
   void set_row(size_t row, const Tensor& src);
 
   // Reshape — total elements must be unchanged.

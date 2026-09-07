@@ -62,30 +62,6 @@ static void print_matmul(size_t size, int iterations) {
             << " gflops=" << gflops << " checksum=" << checksum << '\n';
 }
 
-static void print_view_comparison(const Tensor& tensor, int iterations) {
-  volatile float copied_checksum = 0.0f;
-  auto copy_start = std::chrono::steady_clock::now();
-  for (int i = 0; i < iterations; ++i)
-    copied_checksum += tensor.get_row(static_cast<size_t>(i) % tensor.shape()[0]).data()[0];
-  auto copy_end = std::chrono::steady_clock::now();
-
-  volatile float view_checksum = 0.0f;
-  auto view_start = std::chrono::steady_clock::now();
-  const Tensor& const_tensor = tensor;
-  for (int i = 0; i < iterations; ++i) {
-    const TensorView view = const_tensor.row_view(static_cast<size_t>(i) % tensor.shape()[0]);
-    view_checksum += view[0];
-  }
-  auto view_end = std::chrono::steady_clock::now();
-
-  const double copy_ms = std::chrono::duration<double, std::milli>(copy_end - copy_start).count();
-  const double view_ms = std::chrono::duration<double, std::milli>(view_end - view_start).count();
-  std::cout << "backend=cpu operation=row_access_copy_vs_view rows=" << tensor.shape()[0]
-            << " columns=" << tensor.shape()[1] << " iterations=" << iterations
-            << " copy_ms=" << copy_ms << " view_ms=" << view_ms
-            << " copy_checksum=" << copied_checksum << " view_checksum=" << view_checksum << '\n';
-}
-
 int main(int argc, char** argv) {
   int iterations = 100;
   if (argc > 2) {
@@ -182,6 +158,5 @@ int main(int argc, char** argv) {
   for (size_t size : {32u, 64u, 128u}) {
     print_matmul(size, iterations);
   }
-  print_view_comparison(a, iterations * 100);
   return 0;
 }
