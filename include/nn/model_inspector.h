@@ -5,6 +5,14 @@
 #include <string>
 #include <vector>
 
+struct TensorStats {
+  std::size_t count = 0;
+  float min = 0.0f;
+  float max = 0.0f;
+  float mean = 0.0f;
+  float stddev = 0.0f;
+};
+
 struct LayerInfo {
   std::string name;
   std::string description;
@@ -23,6 +31,8 @@ struct LayerState {
   std::vector<std::string> gradient_names;
   std::vector<TensorView> parameters;
   std::vector<TensorView> gradients;
+  std::vector<TensorStats> parameter_stats;
+  std::vector<TensorStats> gradient_stats;
 };
 
 struct ModelState {

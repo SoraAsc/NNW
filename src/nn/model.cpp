@@ -1,5 +1,32 @@
 #include "nn/model.h"
 #include <stdexcept>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+TensorStats stats_for(const TensorView& view) {
+  TensorStats stats;
+  stats.count = view.numel();
+  if (stats.count == 0) return stats;
+  const TensorView& read_view = view;
+  const float* values = read_view.data();
+  stats.min = stats.max = values[0];
+  float sum = 0.0f;
+  for (std::size_t i = 0; i < stats.count; ++i) {
+    stats.min = std::min(stats.min, values[i]);
+    stats.max = std::max(stats.max, values[i]);
+    sum += values[i];
+  }
+  stats.mean = sum / static_cast<float>(stats.count);
+  float squared = 0.0f;
+  for (std::size_t i = 0; i < stats.count; ++i) {
+    const float difference = values[i] - stats.mean;
+    squared += difference * difference;
+  }
+  stats.stddev = std::sqrt(squared / static_cast<float>(stats.count));
+  return stats;
+}
+}
 
 void Model::add_layer(std::unique_ptr<Layer> layer) {
   if (!layer) throw std::invalid_argument("Model::add_layer: layer cannot be null");
@@ -68,10 +95,13 @@ ModelState Model::inspect_state() {
         state.info.parameter_count += parameter.first->numel();
         state.parameters.emplace_back(parameter.first->data(), parameter.first->shape(),
                                       parameter.first->numel());
+        state.parameter_stats.push_back(stats_for(state.parameters.back()));
       }
       if (parameter.second)
         state.gradients.emplace_back(parameter.second->data(), parameter.second->shape(),
                                      parameter.second->numel());
+      if (parameter.second)
+        state.gradient_stats.push_back(stats_for(state.gradients.back()));
     }
     result.total_parameters += state.info.parameter_count;
     result.layers.push_back(std::move(state));

@@ -33,6 +33,9 @@ int main() {
         std::cout << weights.shape()[axis];
       }
       std::cout << "] first=" << weights[0] << '\n';
+      const auto& stats = layer.parameter_stats[p];
+      std::cout << "    mean=" << stats.mean << " min=" << stats.min
+                << " max=" << stats.max << " stddev=" << stats.stddev << '\n';
     }
     std::cout << "  gradients=" << layer.gradients.size() << '\n';
   }
