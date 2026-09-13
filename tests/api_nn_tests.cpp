@@ -34,6 +34,17 @@ int main() {
   failures += !nn_get_layer_parameter_stats(
       model, 0, 0, &min_value, &max_value, &mean, &stddev);
 
+  // Invalid inspection requests must fail without exposing memory.
+  failures += !(nn_get_layer_name(model, 99, name, sizeof(name)) == 0);
+  failures += !(nn_get_layer_parameter_name(model, 0, 99, parameter_name,
+                                             sizeof(parameter_name)) == 0);
+  failures += !(nn_get_layer_parameter_data(model, 99, 0, &count, shape, 2,
+                                            &rank) == nullptr);
+  failures += !(nn_get_layer_gradient_data(model, 0, 99, &count, shape, 2,
+                                           &rank) == nullptr);
+  failures += !(!nn_get_layer_parameter_stats(model, 0, 99, &min_value,
+                                              &max_value, &mean, &stddev));
+
   nn_add_dense(model, 1, static_cast<NNW_Activation>(99));
   failures += !(std::strstr(nn_get_last_error(), "activation") != nullptr);
 
@@ -51,6 +62,19 @@ int main() {
   float targets[] = {0.0f, 1.0f};
   const float loss = nn_train_fit(trainer, inputs, 2, 2, targets, 1);
   failures += !(loss >= 0.0f);
+
+  // Training must produce an addressable gradient with the same shape as
+  // the corresponding parameter tensor.
+  size_t gradient_count = 0, gradient_shape[2] = {}, gradient_rank = 0;
+  const float* gradient_data = nn_get_layer_gradient_data(
+      model, 0, 0, &gradient_count, gradient_shape, 2, &gradient_rank);
+  failures += !(gradient_data != nullptr && gradient_count == 4 &&
+                gradient_rank == 2 && gradient_shape[0] == 2 &&
+                gradient_shape[1] == 2);
+  if (gradient_data) {
+    for (size_t i = 0; i < gradient_count; ++i)
+      failures += !std::isfinite(gradient_data[i]);
+  }
 
   float output[2] = {};
   nn_predict(model, inputs, 2, 2, output, 1);
