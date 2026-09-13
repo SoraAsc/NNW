@@ -25,6 +25,7 @@ public:
 
   // Train directly from already batched, contiguous tensors.
   float train_batch(const Tensor& batch_inputs, const Tensor& batch_targets);
+  // TensorViews in the callback are valid only while it is running.
   void on_update(TrainingUpdateCallback callback);
 
   Model* get_model() { return m_model; }

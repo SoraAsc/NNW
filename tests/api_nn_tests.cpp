@@ -17,6 +17,22 @@ int main() {
   failures += !(nn_get_input_dim(model) == 2);
   failures += !(nn_get_output_dim(model) == 1);
   failures += !(nn_get_parameter_count(model) == 9);
+  failures += !(nn_get_layer_count(model) == 2);
+  failures += !(nn_get_layer_parameter_count(model, 0) == 6);
+  char name[64] = {};
+  failures += !(nn_get_layer_name(model, 0, name, sizeof(name)) > 1);
+  char parameter_name[32] = {};
+  failures += !(nn_get_layer_parameter_name(model, 0, 0, parameter_name,
+                                            sizeof(parameter_name)) > 1);
+  failures += !(std::strcmp(parameter_name, "weights") == 0);
+  size_t count = 0, shape[2] = {}, rank = 0;
+  const float* parameter_data = nn_get_layer_parameter_data(
+      model, 0, 0, &count, shape, 2, &rank);
+  failures += !(parameter_data != nullptr && count == 4 && rank == 2 &&
+                shape[0] == 2 && shape[1] == 2);
+  float min_value = 0.0f, max_value = 0.0f, mean = 0.0f, stddev = 0.0f;
+  failures += !nn_get_layer_parameter_stats(
+      model, 0, 0, &min_value, &max_value, &mean, &stddev);
 
   nn_add_dense(model, 1, static_cast<NNW_Activation>(99));
   failures += !(std::strstr(nn_get_last_error(), "activation") != nullptr);

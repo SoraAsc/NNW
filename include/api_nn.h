@@ -47,6 +47,34 @@ extern "C" {
 
   API size_t nn_get_input_dim(const NN_Model* model);
   API size_t nn_get_output_dim(const  NN_Model* model);
+  API size_t nn_get_layer_count(const NN_Model* model);
+  API size_t nn_get_layer_parameter_count(const NN_Model* model, size_t layer_index);
+  // Returns required buffer size including the terminating null byte.
+  API size_t nn_get_layer_name(const NN_Model* model, size_t layer_index,
+                               char* out, size_t capacity);
+  API size_t nn_get_layer_parameter_name(const NN_Model* model, size_t layer_index,
+                                         size_t parameter_index, char* out,
+                                         size_t capacity);
+  // Returned data belongs to the model and must not be freed. It remains valid
+  // until the model is modified or destroyed. Shape data is copied to `shape`.
+  API const float* nn_get_layer_parameter_data(const NN_Model* model,
+                                                size_t layer_index,
+                                                size_t parameter_index,
+                                                size_t* count,
+                                                size_t* shape,
+                                                size_t shape_capacity,
+                                                size_t* rank);
+  API const float* nn_get_layer_gradient_data(const NN_Model* model,
+                                              size_t layer_index,
+                                              size_t parameter_index,
+                                              size_t* count,
+                                              size_t* shape,
+                                              size_t shape_capacity,
+                                              size_t* rank);
+  API int nn_get_layer_parameter_stats(const NN_Model* model, size_t layer_index,
+                                       size_t parameter_index, float* min_value,
+                                       float* max_value, float* mean,
+                                       float* stddev);
 
   // Flat model-parameter serialization. The architecture must be constructed
   // before import; import fails when the parameter count does not match.

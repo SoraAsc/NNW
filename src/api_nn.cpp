@@ -14,6 +14,7 @@
 #include <vector>
 #include <string>
 #include <exception>
+#include <cstdio>
 
 static_assert(NNW_ACT_LINEAR == static_cast<int>(ActivationType::LINEAR));
 static_assert(NNW_ACT_RELU == static_cast<int>(ActivationType::RELU));
@@ -67,6 +68,102 @@ void nn_add_dense(NN_Model* model, size_t units, NNW_Activation act) {
 
 size_t nn_get_input_dim(const NN_Model* model) { return model ? model->input_dim : 0; }
 size_t nn_get_output_dim(const NN_Model* model) { return model ? model->output_dim : 0; }
+
+size_t nn_get_layer_count(const NN_Model* model) {
+  return model ? model->impl.layers().size() : 0;
+}
+
+size_t nn_get_layer_parameter_count(const NN_Model* model, size_t layer_index) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelInfo info = model->impl.inspect();
+  return info.layers[layer_index].parameter_count;
+}
+
+static size_t copy_inspection_name(const std::string& name, char* out, size_t capacity) {
+  const size_t required = name.size() + 1;
+  if (out && capacity > 0) {
+    const size_t copied = std::min(name.size(), capacity - 1);
+    std::memcpy(out, name.data(), copied);
+    out[copied] = '\0';
+  }
+  return required;
+}
+
+size_t nn_get_layer_name(const NN_Model* model, size_t layer_index,
+                         char* out, size_t capacity) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelInfo info = model->impl.inspect();
+  return copy_inspection_name(info.layers[layer_index].name, out, capacity);
+}
+
+size_t nn_get_layer_parameter_name(const NN_Model* model, size_t layer_index,
+                                   size_t parameter_index, char* out,
+                                   size_t capacity) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelInfo info = model->impl.inspect();
+  const auto& names = info.layers[layer_index].parameter_names;
+  if (parameter_index >= names.size()) return 0;
+  return copy_inspection_name(names[parameter_index], out, capacity);
+}
+
+static const Tensor* get_layer_tensor(const NN_Model* model,
+                                      size_t layer_index,
+                                      size_t parameter_index,
+                                      bool gradient) {
+  if (!model || layer_index >= model->impl.layers().size()) return nullptr;
+  const auto& layer_ptr = model->impl.layers()[layer_index];
+  Layer* layer = layer_ptr.get();
+  const auto parameters = layer->get_parameters();
+  if (parameter_index >= parameters.size()) return nullptr;
+  return gradient ? parameters[parameter_index].second
+                  : parameters[parameter_index].first;
+}
+
+static const float* copy_tensor_metadata(const Tensor* tensor, size_t* count,
+                                         size_t* shape, size_t shape_capacity,
+                                         size_t* rank) {
+  if (!tensor) return nullptr;
+  if (count) *count = tensor->numel();
+  if (rank) *rank = tensor->shape().size();
+  if (shape && shape_capacity > 0) {
+    const size_t copied = std::min(shape_capacity, tensor->shape().size());
+    std::copy_n(tensor->shape().begin(), copied, shape);
+  }
+  return tensor->data();
+}
+
+const float* nn_get_layer_parameter_data(const NN_Model* model, size_t layer_index,
+                                         size_t parameter_index, size_t* count,
+                                         size_t* shape, size_t shape_capacity,
+                                         size_t* rank) {
+  return copy_tensor_metadata(get_layer_tensor(model, layer_index,
+                                                parameter_index, false),
+                              count, shape, shape_capacity, rank);
+}
+
+const float* nn_get_layer_gradient_data(const NN_Model* model, size_t layer_index,
+                                        size_t parameter_index, size_t* count,
+                                        size_t* shape, size_t shape_capacity,
+                                        size_t* rank) {
+  return copy_tensor_metadata(get_layer_tensor(model, layer_index,
+                                                parameter_index, true),
+                              count, shape, shape_capacity, rank);
+}
+
+int nn_get_layer_parameter_stats(const NN_Model* model, size_t layer_index,
+                                 size_t parameter_index, float* min_value,
+                                 float* max_value, float* mean, float* stddev) {
+  if (!model || !min_value || !max_value || !mean || !stddev ||
+      layer_index >= model->impl.layers().size()) return 0;
+  const ModelState state = const_cast<Model&>(model->impl).inspect_state();
+  if (parameter_index >= state.layers[layer_index].parameter_stats.size()) return 0;
+  const TensorStats& stats = state.layers[layer_index].parameter_stats[parameter_index];
+  *min_value = stats.min;
+  *max_value = stats.max;
+  *mean = stats.mean;
+  *stddev = stats.stddev;
+  return 1;
+}
 
 size_t nn_get_parameter_count(const NN_Model* model) {
   if (!model) return 0;

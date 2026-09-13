@@ -35,6 +35,12 @@ static int train_with_optimizer(bool adamw) {
     last_step = update.step;
     callback_loss = update.loss;
     if (update.state.layers.empty()) callback_loss = -2.0f;
+    if (!update.state.layers.empty()) {
+      try {
+        (void)update.state.layers[0].parameter("weights");
+        (void)update.state.layers[0].gradient("weights");
+      } catch (...) { callback_loss = -3.0f; }
+    }
   });
 
   const Tensor inputs(std::vector<float>{0.0f, 1.0f}, {2, 1});

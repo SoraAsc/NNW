@@ -26,6 +26,19 @@ TensorStats stats_for(const TensorView& view) {
   stats.stddev = std::sqrt(squared / static_cast<float>(stats.count));
   return stats;
 }
+
+}
+
+const TensorView& LayerState::parameter(const std::string& name) const {
+  for (std::size_t i = 0; i < parameter_names.size(); ++i)
+    if (parameter_names[i] == name && i < parameters.size()) return parameters[i];
+  throw std::out_of_range("Unknown layer parameter: " + name);
+}
+
+const TensorView& LayerState::gradient(const std::string& name) const {
+  for (std::size_t i = 0; i < gradient_names.size(); ++i)
+    if (gradient_names[i] == name && i < gradients.size()) return gradients[i];
+  throw std::out_of_range("Unknown layer gradient: " + name);
 }
 
 void Model::add_layer(std::unique_ptr<Layer> layer) {
