@@ -2,8 +2,22 @@
 
 #include "actor_critic_policy.h"
 #include "rollout_buffer.h"
+#include "nn/model_inspector.h"
+#include <functional>
 
 class Optimizer;
+
+struct PPOUpdate {
+  std::size_t step = 0;
+  std::size_t epoch = 0;
+  float policy_loss = 0.0f;
+  float value_loss = 0.0f;
+  float entropy = 0.0f;
+  ModelState actor_state;
+  ModelState critic_state;
+};
+
+using PPOUpdateCallback = std::function<void(const PPOUpdate&)>;
 
 class PPOAgent {
 private:
@@ -23,6 +37,8 @@ private:
   size_t epochs;
   size_t minibatch_size;
   bool training = true;
+  std::size_t update_step = 0;
+  PPOUpdateCallback update_callback;
 
 public:
   PPOAgent(
@@ -55,6 +71,7 @@ public:
     const Tensor& values);
 
   void train(const Tensor& next_value, const Tensor& next_is_terminal);
+  void on_update(PPOUpdateCallback callback);
 
   void set_training(bool enabled);
   [[nodiscard]] bool is_training() const { return training; }

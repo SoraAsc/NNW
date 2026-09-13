@@ -249,11 +249,29 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
       policy.get_actor().backward(grad_actor_out);
       clip_grad_norm(policy.get_actor(), max_grad_norm);
       actor_optimizer.step();
+
+      ++update_step;
+      if (update_callback) {
+        PPOUpdate update;
+        update.step = update_step;
+        update.epoch = epoch;
+        update.policy_loss = a_loss;
+        update.value_loss = v_loss;
+        update.entropy = -e_loss;
+        update.actor_state = policy.get_actor().inspect_state();
+        update.critic_state = policy.get_critic().inspect_state();
+        update_callback(update);
+      }
     }
   }
 
   // 3. Clear buffer for the next rollout
   rollout_buffer.clear();
+}
+
+void PPOAgent::on_update(PPOUpdateCallback callback)
+{
+  update_callback = std::move(callback);
 }
 
 void PPOAgent::set_training(bool enabled)
