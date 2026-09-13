@@ -37,8 +37,12 @@ benchmark iterations="100":
     ./build-benchmark/nn_training_benchmark_simd {{iterations}}
 
 # Executa um exemplo já compilado. Uso: just run-example xor
-run-example example: native
-    ./{{BUILD_DIR}}/{{example}}
+run-example example="": native
+    if [ -z "{{example}}" ]; then echo "Uso: just run-example <exemplo>"; echo; echo "Exemplos disponíveis:"; just list-examples; else ./{{BUILD_DIR}}/{{example}}; fi
+
+# Lista os exemplos C++ disponíveis para execução.
+list-examples:
+    @find examples -maxdepth 1 -type f -name '*.cpp' -printf '%f\n' | cut -d. -f1 | sort
 
 # Configura e compila os artefatos WebAssembly.
 wasm:
