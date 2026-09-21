@@ -1,0 +1,71 @@
+# API C++ recomendada
+
+Para uso direto em C++, a NNW oferece uma fachada moderna em
+`include/nnw/nnw.h`. Ela reutiliza o mesmo `Model`, `Trainer`, `Tensor`, losses e
+optimizers do núcleo. A API C documentada em `cpp_api.md` continua existindo para
+bindings e interoperabilidade.
+
+## Caminho guiado
+
+```cpp
+#include "nnw/nnw.h"
+
+auto model = nnw::sequential()
+    .input(2)
+    .dense(4, nnw::ActivationType::TANH)
+    .dense(1, nnw::ActivationType::SIGMOID)
+    .build();
+
+model.compile(nnw::AdamW{0.03f}, nnw::BinaryCrossEntropy{},
+              nnw::FitOptions{500, 4, true});
+
+nnw::Tensor x({0, 0, 0, 1, 1, 0, 1, 1}, {4, 2});
+nnw::Tensor y({0, 1, 1, 0}, {4, 1});
+model.fit(x, y);
+auto predictions = model.predict(x);
+```
+
+## Caminho avançado
+
+Quando o usuário precisa controlar a construção passo a passo:
+
+```cpp
+nnw::Model model(2);
+model.add_dense(4, nnw::ActivationType::RELU)
+     .add_dense(1, nnw::ActivationType::SIGMOID);
+model.compile(nnw::OptimizerType::SGD,
+              nnw::LossType::BINARY_CROSS_ENTROPY, 0.1f);
+```
+
+Para acompanhar o treino, registre um callback depois de `compile`:
+
+```cpp
+model.on_update([](const TrainingUpdate& update) {
+  std::cout << "epoch=" << update.epoch
+            << " loss=" << update.loss << '\n';
+});
+```
+
+O callback é chamado durante o treino. As views presentes no estado da atualização
+só devem ser usadas enquanto o callback estiver executando.
+
+O modelo também permite consultar a arquitetura e o estado observado:
+
+```cpp
+auto info = model.inspect();
+auto state = model.inspect_state();
+```
+
+Os dois caminhos produzem o mesmo tipo `nnw::Model` e podem ser misturados com
+`nnw::Tensor` e com o Inspector.
+
+## Formato dos dados
+
+Para treinamento supervisionado, use tensores batched:
+
+- entrada: `{batch, input_dim}`;
+- alvo: `{batch, output_dim}`.
+
+O número de amostras precisa ser igual nos dois tensores. Para classificação
+binária, use uma saída sigmoid e `BINARY_CROSS_ENTROPY`; para regressão, use uma
+saída linear e `MSE`.

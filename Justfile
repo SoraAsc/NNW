@@ -13,7 +13,7 @@ default:
 
 # Configura e compila a biblioteca nativa e os exemplos.
 native:
-    cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=ON
+    cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=ON -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
     cmake --build {{BUILD_DIR}} --config Release --parallel
 
 # Configura e compila somente a biblioteca nativa.

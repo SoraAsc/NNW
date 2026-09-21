@@ -7,6 +7,10 @@ class Model {
 public:
   Model() = default;
   ~Model() = default;
+  Model(Model&&) noexcept = default;
+  Model& operator=(Model&&) noexcept = default;
+  Model(const Model&) = delete;
+  Model& operator=(const Model&) = delete;
 
   void add_layer(std::unique_ptr<Layer> layer);
   Tensor forward(const Tensor& input); // Forward through all layers (each layer sequentially)

@@ -23,6 +23,17 @@ cmake -S . -B build -DBUILD_EXAMPLES=ON
 cmake --build build --config Release
 ```
 
+## Native C++ API
+
+The native entry point is the C-compatible API in [`include/api_nn.h`](include/api_nn.h),
+which can be used directly from C++. It covers model creation, training, prediction,
+parameter import/export, inspection, and error handling. See the
+[native API guide](docs/cpp_api.md) for the recommended lifecycle and complete examples.
+
+For the recommended ergonomic C++ interface, use [`include/nnw/nnw.h`](include/nnw/nnw.h)
+and read the [C++ guide](docs/cpp_guide.md). The C++ facade and the C-compatible API
+share the same underlying model and training implementation.
+
 ## WebAssembly build
 
 With Emscripten available in the current shell:
