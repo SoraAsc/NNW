@@ -15,6 +15,8 @@
 #include <string>
 #include <exception>
 #include <cstdio>
+#include <cstdint>
+#include <fstream>
 
 static_assert(NNW_ACT_LINEAR == static_cast<int>(ActivationType::LINEAR));
 static_assert(NNW_ACT_RELU == static_cast<int>(ActivationType::RELU));
@@ -23,6 +25,7 @@ static_assert(NNW_ACT_TANH == static_cast<int>(ActivationType::TANH));
 static_assert(NNW_ACT_SOFTMAX == static_cast<int>(ActivationType::SOFTMAX));
 
 static thread_local std::string g_nn_last_error;
+static constexpr uint64_t NNW_MAX_CHECKPOINT_LAYERS = 10'000;
 static void set_error(const char* message) { g_nn_last_error = message ? message : "Unknown error"; }
 const char* nn_get_last_error(void) { return g_nn_last_error.c_str(); }
 void nn_clear_last_error(void) { g_nn_last_error.clear(); }
@@ -304,6 +307,100 @@ int nn_import_parameters(NN_Model* model, const float* data, size_t count) {
 
 void nn_reset_parameters(NN_Model* model) {
   if (model) model->impl.reset_parameters();
+}
+
+int nn_save_model(const NN_Model* model, const char* path) {
+  nn_clear_last_error();
+  if (!model || !path || !*path) { set_error("Model and path are required"); return 0; }
+
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+
+  if (!out) { set_error("Could not open model file for writing"); return 0; }
+
+  const char magic[8] = {'N','N','W','M','O','D','1','\0'};
+
+  out.write(magic, sizeof(magic));
+
+  const uint64_t input = model->input_dim;
+  const uint64_t layers = model->impl.layers().size();
+
+  out.write(reinterpret_cast<const char*>(&input), sizeof(input));
+  out.write(reinterpret_cast<const char*>(&layers), sizeof(layers));
+  
+  for (const auto& layer_ptr : model->impl.layers()) {
+    const auto* dense = dynamic_cast<const DenseLayer*>(layer_ptr.get());
+    if (!dense) { set_error("Model contains an unsupported layer"); return 0; }
+    const uint64_t units = dense->output_features();
+    const int32_t activation = static_cast<int32_t>(dense->activation_kind());
+    out.write(reinterpret_cast<const char*>(&units), sizeof(units));
+    out.write(reinterpret_cast<const char*>(&activation), sizeof(activation));
+  }
+
+  std::vector<float> parameters(nn_get_parameter_count(model));
+  if (!nn_export_parameters(model, parameters.data(), parameters.size())) {
+    set_error("Could not export model parameters"); return 0;
+  }
+
+  const uint64_t count = parameters.size();
+  out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+  out.write(reinterpret_cast<const char*>(parameters.data()),
+            static_cast<std::streamsize>(parameters.size() * sizeof(float)));
+  if (!out.good()) { set_error("Could not write model file"); return 0; }
+
+  return 1;
+}
+
+NN_Model* nn_load_model(const char* path) {
+  nn_clear_last_error();
+  if (!path || !*path) { set_error("Model path is required"); return nullptr; }
+
+  std::ifstream in(path, std::ios::binary);
+
+  if (!in) { set_error("Could not open model file for reading"); return nullptr; }
+
+  char magic[8]{};
+  uint64_t input = 0, layers = 0;
+
+  in.read(magic, sizeof(magic));
+  in.read(reinterpret_cast<char*>(&input), sizeof(input));
+  in.read(reinterpret_cast<char*>(&layers), sizeof(layers));
+  const char expected[8] = {'N','N','W','M','O','D','1','\0'};
+
+  if (!in || std::memcmp(magic, expected, sizeof(magic)) != 0 ||
+      input == 0 || layers > NNW_MAX_CHECKPOINT_LAYERS) {
+    set_error("Invalid NNW model file"); return nullptr;
+  }
+
+  NN_Model* model = nn_create_model(static_cast<size_t>(input));
+  if (!model) return nullptr;
+
+  for (uint64_t i = 0; i < layers; ++i) {
+    uint64_t units = 0; int32_t activation = -1;
+    in.read(reinterpret_cast<char*>(&units), sizeof(units));
+    in.read(reinterpret_cast<char*>(&activation), sizeof(activation));
+
+    if (!in || units == 0 || activation < NNW_ACT_LINEAR || activation > NNW_ACT_SOFTMAX) {
+      nn_free_model(model); set_error("Invalid layer in NNW model file"); return nullptr;
+    }
+
+    nn_add_dense(model, static_cast<size_t>(units), static_cast<NNW_Activation>(activation));
+    if (nn_get_last_error()[0] != '\0') { nn_free_model(model); return nullptr; }
+  }
+
+  uint64_t count = 0;
+  in.read(reinterpret_cast<char*>(&count), sizeof(count));
+  if (!in || count != nn_get_parameter_count(model)) {
+    nn_free_model(model); set_error("Model parameter count does not match file"); return nullptr;
+  }
+
+  std::vector<float> parameters(static_cast<size_t>(count));
+  in.read(reinterpret_cast<char*>(parameters.data()),
+          static_cast<std::streamsize>(parameters.size() * sizeof(float)));
+  if (!in || !nn_import_parameters(model, parameters.data(), parameters.size())) {
+    nn_free_model(model); set_error("Could not read model parameters"); return nullptr;
+  }
+
+  return model;
 }
 
 void* nn_model_get_internal(NN_Model* model) { return model ? &model->impl : nullptr; }

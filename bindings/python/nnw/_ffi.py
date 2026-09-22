@@ -110,6 +110,10 @@ lib.nn_import_parameters.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_fl
 lib.nn_import_parameters.restype = ctypes.c_int
 lib.nn_reset_parameters.argtypes = [ctypes.c_void_p]
 lib.nn_reset_parameters.restype = None
+lib.nn_save_model.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+lib.nn_save_model.restype = ctypes.c_int
+lib.nn_load_model.argtypes = [ctypes.c_char_p]
+lib.nn_load_model.restype = ctypes.c_void_p
 
 lib.nn_predict.argtypes = [
     ctypes.c_void_p,

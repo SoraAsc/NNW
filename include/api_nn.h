@@ -108,6 +108,8 @@ extern "C" {
   API int nn_export_parameters(const NN_Model* model, float* out, size_t count);
   API int nn_import_parameters(NN_Model* model, const float* data, size_t count);
   API void nn_reset_parameters(NN_Model* model);
+  API int nn_save_model(const NN_Model* model, const char* path);
+  API NN_Model* nn_load_model(const char* path);
 
   API void* nn_model_get_internal(NN_Model* model);
 

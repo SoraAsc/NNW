@@ -25,6 +25,10 @@ void DenseLayer::reset_parameters() {
 
 DenseLayer::~DenseLayer() {} // Tensors are automatically cleaned up by their destructors
 
+size_t DenseLayer::input_features() const { return weights.shape()[1]; }
+size_t DenseLayer::output_features() const { return weights.shape()[0]; }
+ActivationType DenseLayer::activation_kind() const { return activation_type; }
+
 Tensor DenseLayer::forward(const Tensor& input) {
   // X: [batch, in]
   input_cache = input; // Cache input for backward pass

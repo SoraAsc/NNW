@@ -1,5 +1,7 @@
 """Minimal NNW example: learn the AND logic gate."""
 
+from pathlib import Path
+
 import numpy as np
 
 from nnw import AdamW, BinaryCrossEntropy, sequential
@@ -23,15 +25,21 @@ def main():
     )
 
     history = model.fit(X, y)
-    predictions = model.predict(X)
+
+    checkpoint = Path("and_model.nnw")
+    model.save(checkpoint)
+    restored = model.load(checkpoint)
+    predictions = restored.predict(X)
 
     print(f"Final loss: {history.losses[-1]:.5f}")
     print("AND predictions:")
     for sample, prediction in zip(X, predictions):
         print(f"  {sample.astype(int).tolist()} -> {prediction[0]:.4f}")
 
-
+    restored.close()
     model.close()
+    # Comment this line if you want to reuse the trained model later.
+    checkpoint.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

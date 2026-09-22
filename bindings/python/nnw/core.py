@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import ctypes
 import weakref
+from pathlib import Path
 from types import TracebackType
 from typing import Callable, Iterable
 
@@ -285,6 +286,24 @@ class Sequential:
 
     def reset_parameters(self) -> None:
         _ffi.lib.nn_reset_parameters(self._handle)
+
+    def save(self, path: str | Path) -> None:
+        target = str(path).encode("utf-8")
+        if not _ffi.lib.nn_save_model(self._handle, target):
+            raise _error("Could not save model")
+
+    @classmethod
+    def load(cls, path: str | Path) -> Sequential:
+        handle = _ffi.lib.nn_load_model(str(path).encode("utf-8"))
+        if not handle:
+            raise _error("Could not load model")
+        model = cls.__new__(cls)
+        model.input_dim = int(_ffi.lib.nn_get_input_dim(handle))
+        model._handle = handle
+        model._trainer = None
+        model._callback = None
+        model._finalizer = weakref.finalize(model, _ffi.lib.nn_free_model, handle)
+        return model
 
     def inspect(self) -> ModelState:
         layers: list[LayerState] = []

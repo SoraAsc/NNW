@@ -16,6 +16,9 @@ public:
   TensorView output_view() const override;
   std::string info() override;
   std::string detailed_info() override;
+  size_t input_features() const;
+  size_t output_features() const;
+  ActivationType activation_kind() const;
   ~DenseLayer();
 
 

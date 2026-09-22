@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -113,6 +115,28 @@ class PythonBindingTests(unittest.TestCase):
             model.compile(loss=nnw.MSE())
             with self.assertRaises(TypeError):
                 model.fit(self.x, self.y, callback=object())
+
+    def test_full_checkpoint_round_trip(self):
+        model = (nnw.sequential(2)
+                 .dense(3, "tanh")
+                 .dense(1, "sigmoid"))
+        try:
+            expected = model.predict(self.x)
+            with TemporaryDirectory() as directory:
+                path = Path(directory) / "model.nnw"
+                model.save(path)
+                restored = nnw.Sequential.load(path)
+                try:
+                    np.testing.assert_allclose(restored.predict(self.x), expected)
+                    self.assertEqual(restored.input_dim, 2)
+                    self.assertEqual(len(restored.inspect().layers), 2)
+                finally:
+                    restored.close()
+                path.write_bytes(b"not an nnw checkpoint")
+                with self.assertRaises(nnw.NNError):
+                    nnw.Sequential.load(path)
+        finally:
+            model.close()
 
     def test_validation_errors(self):
         model = nnw.sequential(2)

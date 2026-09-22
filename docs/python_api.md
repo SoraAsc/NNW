@@ -92,6 +92,16 @@ The receiving model must have the same layers and parameter order. This is
 intended for checkpoints and transfer between compatible models; a future
 checkpoint format can add architecture metadata.
 
+For a complete model checkpoint, including the Dense architecture and
+activations, use:
+
+```python
+model.save("xor.nnw")
+restored = nnw.Sequential.load("xor.nnw")
+predictions = restored.predict(inputs)
+restored.close()
+```
+
 ## Tests and examples
 
 From the repository root:
