@@ -34,6 +34,8 @@ struct NN_Trainer {
   std::unique_ptr<Optimizer> optimizer;
   std::unique_ptr<Loss> loss;
   std::unique_ptr<Trainer> impl;
+  NN_TrainCallback callback = nullptr;
+  void* callback_user_data = nullptr;
 };
 
 // Model
@@ -241,6 +243,19 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss,
 }
 
 void nn_free_trainer(NN_Trainer* trainer) { delete trainer; }
+
+void nn_trainer_set_callback(NN_Trainer* trainer,
+                             NN_TrainCallback callback,
+                             void* user_data) {
+  if (!trainer || !trainer->impl) return;
+  trainer->callback = callback;
+  trainer->callback_user_data = user_data;
+  trainer->impl->on_update([trainer](const TrainingUpdate& update) {
+    if (trainer->callback)
+      trainer->callback(update.loss, update.epoch, update.step,
+                        trainer->callback_user_data);
+  });
+}
 
 float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim) {
   nn_clear_last_error();

@@ -38,6 +38,9 @@ extern "C" {
     float learning_rate;
   } NN_TrainerConfig; 
 
+  typedef void (*NN_TrainCallback)(float loss, size_t epoch, size_t step,
+                                   void* user_data);
+
   // Model
   API NN_Model* nn_create_model(size_t input_dim);
   API void nn_free_model(NN_Model* model);
@@ -88,6 +91,9 @@ extern "C" {
   // Trainer
   API NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss, const NN_TrainerConfig* cfg);
   API void nn_free_trainer(NN_Trainer* trainer);
+  API void nn_trainer_set_callback(NN_Trainer* trainer,
+                                   NN_TrainCallback callback,
+                                   void* user_data);
 
   API float nn_train_fit(NN_Trainer* trainer, const float* x, size_t n_samples, size_t x_dim, const float* y, size_t y_dim);
   API void nn_predict(const NN_Model* model, const float* x, size_t n_samples, size_t x_dim, float* out, size_t y_dim);
