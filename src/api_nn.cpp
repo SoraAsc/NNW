@@ -98,6 +98,13 @@ size_t nn_get_layer_name(const NN_Model* model, size_t layer_index,
   return copy_inspection_name(info.layers[layer_index].name, out, capacity);
 }
 
+size_t nn_get_layer_description(const NN_Model* model, size_t layer_index,
+                                char* out, size_t capacity) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelInfo info = model->impl.inspect();
+  return copy_inspection_name(info.layers[layer_index].description, out, capacity);
+}
+
 size_t nn_get_layer_parameter_name(const NN_Model* model, size_t layer_index,
                                    size_t parameter_index, char* out,
                                    size_t capacity) {
@@ -106,6 +113,16 @@ size_t nn_get_layer_parameter_name(const NN_Model* model, size_t layer_index,
   const auto& names = info.layers[layer_index].parameter_names;
   if (parameter_index >= names.size()) return 0;
   return copy_inspection_name(names[parameter_index], out, capacity);
+}
+
+size_t nn_get_layer_gradient_name(const NN_Model* model, size_t layer_index,
+                                  size_t gradient_index, char* out,
+                                  size_t capacity) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelState state = const_cast<Model&>(model->impl).inspect_state();
+  const auto& names = state.layers[layer_index].gradient_names;
+  if (gradient_index >= names.size()) return 0;
+  return copy_inspection_name(names[gradient_index], out, capacity);
 }
 
 static const Tensor* get_layer_tensor(const NN_Model* model,
@@ -165,6 +182,84 @@ int nn_get_layer_parameter_stats(const NN_Model* model, size_t layer_index,
   *mean = stats.mean;
   *stddev = stats.stddev;
   return 1;
+}
+
+static int copy_stats(const TensorStats& stats, float* min_value,
+                      float* max_value, float* mean, float* stddev) {
+  if (!min_value || !max_value || !mean || !stddev) return 0;
+  *min_value = stats.min;
+  *max_value = stats.max;
+  *mean = stats.mean;
+  *stddev = stats.stddev;
+  return 1;
+}
+
+int nn_get_layer_gradient_stats(const NN_Model* model, size_t layer_index,
+                                size_t gradient_index, float* min_value,
+                                float* max_value, float* mean, float* stddev) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelState state = const_cast<Model&>(model->impl).inspect_state();
+  if (gradient_index >= state.layers[layer_index].gradient_stats.size()) return 0;
+  return copy_stats(state.layers[layer_index].gradient_stats[gradient_index],
+                    min_value, max_value, mean, stddev);
+}
+
+static const TensorView* get_layer_view(const NN_Model* model, size_t layer_index,
+                                        bool output) {
+  if (!model || layer_index >= model->impl.layers().size()) return nullptr;
+  Layer* layer = model->impl.layers()[layer_index].get();
+  static thread_local TensorView view;
+  view = output ? layer->output_view() : layer->input_view();
+  return &view;
+}
+
+static const float* copy_view_metadata(const TensorView* view, size_t* count,
+                                       size_t* shape, size_t shape_capacity,
+                                       size_t* rank) {
+  if (!view || !view->data()) return nullptr;
+  if (count) *count = view->numel();
+  if (rank) *rank = view->shape().size();
+  if (shape && shape_capacity > 0) {
+    const size_t copied = std::min(shape_capacity, view->shape().size());
+    std::copy_n(view->shape().begin(), copied, shape);
+  }
+  return view->data();
+}
+
+const float* nn_get_layer_input_data(const NN_Model* model, size_t layer_index,
+                                     size_t* count, size_t* shape,
+                                     size_t shape_capacity, size_t* rank) {
+  return copy_view_metadata(get_layer_view(model, layer_index, false), count,
+                            shape, shape_capacity, rank);
+}
+
+const float* nn_get_layer_output_data(const NN_Model* model, size_t layer_index,
+                                      size_t* count, size_t* shape,
+                                      size_t shape_capacity, size_t* rank) {
+  return copy_view_metadata(get_layer_view(model, layer_index, true), count,
+                            shape, shape_capacity, rank);
+}
+
+static int copy_view_stats(const NN_Model* model, size_t layer_index, bool output,
+                           float* min_value, float* max_value, float* mean,
+                           float* stddev) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  const ModelState state = const_cast<Model&>(model->impl).inspect_state();
+  const TensorStats& stats = output ? state.layers[layer_index].output_stats
+                                    : state.layers[layer_index].input_stats;
+  return copy_stats(stats, min_value, max_value, mean, stddev);
+}
+
+int nn_get_layer_input_stats(const NN_Model* model, size_t layer_index,
+                             float* min_value, float* max_value, float* mean,
+                             float* stddev) {
+  return copy_view_stats(model, layer_index, false, min_value, max_value, mean, stddev);
+}
+
+int nn_get_layer_output_stats(const NN_Model* model, size_t layer_index,
+                              float* min_value, float* max_value, float* mean,
+                              float* stddev) {
+  return copy_view_stats(model, layer_index, true, min_value, max_value, mean, stddev);
 }
 
 size_t nn_get_parameter_count(const NN_Model* model) {

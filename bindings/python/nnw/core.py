@@ -1,101 +1,410 @@
-from dataclasses import dataclass
-import numpy as np
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 import ctypes
 import weakref
+from types import TracebackType
+from typing import Callable, Iterable
+
+import numpy as np
+from numpy.typing import ArrayLike
+
 from . import _ffi, enums
 
-class NNError(Exception):
+
+class NNError(RuntimeError):
+    """Raised when the native NNW library rejects an operation."""
+
+
+@dataclass(frozen=True)
+class Dense:
+    units: int
+    activation: enums.Activation | str = enums.Activation.LINEAR
+
+    def __post_init__(self):
+        if not isinstance(self.units, int) or self.units <= 0:
+            raise ValueError("Dense units must be a positive integer")
+        object.__setattr__(self, "activation", enums.activation_value(self.activation))
+
+
+@dataclass(frozen=True)
+class SGD:
+    learning_rate: float = 1e-2
+
+
+@dataclass(frozen=True)
+class AdamW:
+    learning_rate: float = 1e-3
+
+
+@dataclass(frozen=True)
+class MSE:
     pass
 
+
+@dataclass(frozen=True)
+class BinaryCrossEntropy:
+    pass
+
+
 @dataclass
-class TrainerConfig:
-    epochs: int
-    batch_size: int
-    shuffle: bool
-    learning_rate: float
+class History:
+    losses: list[float] = field(default_factory=list)
 
-def _ensure_float32_contiguous(arr):
-    a = np.ascontiguousarray(arr, dtype=np.float32)
-    return a
+    @property
+    def history(self) -> dict[str, list[float]]:
+        return {"loss": self.losses}
 
-def _ptr_from_array(arr):
-    return arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
-class Model:
-    def __init__(self, input_dim: int):
-        self._as_void_p = _ffi.lib.nn_create_model(input_dim)
-        if not self._as_void_p:
-            raise NNError("nn_create_model returned NULL")
-        self._finalizer = weakref.finalize(self, _ffi.lib.nn_free_model, self._as_void_p)
+@dataclass(frozen=True)
+class TensorStats:
+    count: int
+    min: float
+    max: float
+    mean: float
+    stddev: float
 
-    def add_dense(self, units: int, activation: enums.Activation):
-        _ffi.lib.nn_add_dense(self._as_void_p, units, activation)
 
-    def predict(self, X: np.ndarray):
-        X = _ensure_float32_contiguous(X)
-        if X.ndim == 1:
-            X = X.reshape(1, -1)
-        n_samples, x_dim = X.shape
+@dataclass(frozen=True)
+class TensorState:
+    data: np.ndarray
+    shape: tuple[int, ...]
 
-        out_dim = _ffi.lib.nn_get_output_dim(self._as_void_p)
 
-        out = np.zeros((n_samples, out_dim), dtype=np.float32)
-        _ffi.lib.nn_predict(
-            self._as_void_p,
-            _ptr_from_array(X), n_samples, x_dim,
-            out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), out_dim
-        )
-        return out
+@dataclass(frozen=True)
+class ParameterState:
+    name: str
+    gradient_name: str
+    data: np.ndarray
+    gradient: np.ndarray | None
+    shape: tuple[int, ...]
+    stats: TensorStats | None
+    gradient_stats: TensorStats | None
 
-    def free(self):
+
+@dataclass(frozen=True)
+class LayerState:
+    name: str
+    description: str
+    parameters: tuple[ParameterState, ...]
+    input: TensorState | None
+    output: TensorState | None
+    input_stats: TensorStats | None
+    output_stats: TensorStats | None
+
+
+@dataclass(frozen=True)
+class ModelState:
+    layers: tuple[LayerState, ...]
+    total_parameters: int
+
+
+@dataclass(frozen=True)
+class TrainingUpdate:
+    loss: float
+    epoch: int
+    step: int
+    state: ModelState
+
+
+def _error(prefix: str) -> NNError:
+    message = _ffi.lib.nn_get_last_error()
+    detail = message.decode("utf-8") if message else "unknown native error"
+    return NNError(f"{prefix}: {detail}")
+
+
+def _array(value: ArrayLike, *, name: str) -> np.ndarray:
+    array = np.asarray(value, dtype=np.float32)
+    if array.ndim == 1:
+        array = array.reshape(1, -1)
+    if array.ndim != 2:
+        raise ValueError(f"{name} must be a 1-D or 2-D array")
+    return np.ascontiguousarray(array, dtype=np.float32)
+
+
+def _ptr(array: np.ndarray) -> object:
+    return array.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+
+def _name(read: Callable, *args) -> str:
+    size = read(*args, None, 0)
+    if size == 0:
+        return ""
+    buffer = ctypes.create_string_buffer(size)
+    read(*args, buffer, size)
+    return buffer.value.decode("utf-8")
+
+
+def _view(read: Callable, handle: int, layer_index: int) -> TensorState | None:
+    count = ctypes.c_size_t()
+    rank = ctypes.c_size_t()
+    shape = (ctypes.c_size_t * 8)()
+    ptr = read(handle, layer_index, ctypes.byref(count), shape, 8, ctypes.byref(rank))
+    if not ptr:
+        return None
+    data = np.ctypeslib.as_array(ptr, shape=(count.value,)).copy()
+    data.setflags(write=False)
+    return TensorState(data, tuple(shape[i] for i in range(rank.value)))
+
+
+def _stats(read: Callable, handle: int, layer_index: int) -> TensorStats | None:
+    values = (ctypes.c_float(), ctypes.c_float(), ctypes.c_float(), ctypes.c_float())
+    if not read(handle, layer_index, *(ctypes.byref(value) for value in values)):
+        return None
+    return TensorStats(0, values[0].value, values[1].value,
+                       values[2].value, values[3].value)
+
+
+def _gradient_stats(handle: int, layer_index: int,
+                    parameter_index: int) -> TensorStats | None:
+    values = (ctypes.c_float(), ctypes.c_float(), ctypes.c_float(), ctypes.c_float())
+    if not _ffi.lib.nn_get_layer_gradient_stats(
+            handle, layer_index, parameter_index,
+            *(ctypes.byref(value) for value in values)):
+        return None
+    return TensorStats(0, values[0].value, values[1].value,
+                       values[2].value, values[3].value)
+
+
+class Sequential:
+    def __init__(self, input_dim: int | None = None, layers: Iterable[Dense] = (),
+                 input_shape: tuple[int, ...] | None = None):
+        if input_dim is None:
+            if input_shape is None or len(input_shape) != 1:
+                raise ValueError("Provide input_dim or a one-dimensional input_shape")
+            input_dim = input_shape[0]
+        elif input_shape is not None and input_shape != (input_dim,):
+            raise ValueError("input_dim and input_shape describe different dimensions")
+        if not isinstance(input_dim, int) or input_dim <= 0:
+            raise ValueError("input_dim must be a positive integer")
+        self.input_dim = input_dim
+        self._handle = _ffi.lib.nn_create_model(input_dim)
+        if not self._handle:
+            raise _error("Could not create model")
+        self._trainer: int | None = None
+        # ctypes creates the concrete callback type at runtime; Callable is
+        # the correct static annotation for the Python-facing reference.
+        self._callback: Callable | None = None
+        self._finalizer = weakref.finalize(self, _ffi.lib.nn_free_model, self._handle)
+        for layer in layers:
+            self.add(layer)
+
+    def add(self, layer: Dense) -> Sequential:
+        if not isinstance(layer, Dense):
+            raise TypeError("Sequential.add expects a Dense layer")
+        if self._trainer is not None:
+            raise RuntimeError("Cannot add layers after compile()")
+        _ffi.lib.nn_clear_last_error()
+        _ffi.lib.nn_add_dense(self._handle, layer.units, int(layer.activation))
+        if _ffi.lib.nn_get_last_error():
+            raise _error("Could not add layer")
+        return self
+
+    def dense(self, units: int, activation: enums.Activation | str = "linear") -> Sequential:
+        return self.add(Dense(units, activation))
+
+    def compile(self, *, optimizer=AdamW(), loss=MSE(), epochs: int = 1,
+                batch_size: int = 32, shuffle: bool = True) -> Sequential:
+        if _ffi.lib.nn_get_output_dim(self._handle) == 0:
+            raise ValueError("Cannot compile a model without layers")
+        optimizer_value, learning_rate = _optimizer_value(optimizer)
+        loss_value = _loss_value(loss)
+        if learning_rate <= 0:
+            raise ValueError("learning_rate must be greater than zero")
+        if not isinstance(epochs, int) or epochs <= 0:
+            raise ValueError("epochs must be a positive integer")
+        if not isinstance(batch_size, int) or batch_size <= 0:
+            raise ValueError("batch_size must be a positive integer")
+        config = _ffi.NN_TrainerConfig(epochs, batch_size, int(shuffle), learning_rate)
+        self._trainer = _ffi.lib.nn_create_trainer(
+            self._handle, optimizer_value, loss_value, ctypes.byref(config))
+        if not self._trainer:
+            raise _error("Could not compile model")
+        return self
+
+    def fit(self, inputs: ArrayLike, targets: ArrayLike,
+            callback: Callable[[TrainingUpdate], None] | None = None) -> History:
+        if not self._trainer:
+            raise RuntimeError("Call compile() before fit()")
+        x = _array(inputs, name="inputs")
+        y = _array(targets, name="targets")
+        output_dim = _ffi.lib.nn_get_output_dim(self._handle)
+        if x.shape[1] != self.input_dim:
+            raise ValueError(f"inputs must have {self.input_dim} features")
+        if y.shape[0] != x.shape[0] or y.shape[1] != output_dim:
+            raise ValueError("targets shape does not match the model output")
+        history = History()
+        if callback is not None:
+            if not callable(callback):
+                raise TypeError("callback must be callable")
+            def on_update(loss: float, epoch: int, step: int, _: object) -> None:
+                value = float(loss)
+                history.losses.append(value)
+                callback(TrainingUpdate(
+                    loss=value,
+                    epoch=int(epoch),
+                    step=int(step),
+                    state=self.inspect(),
+                ))
+            self._callback = _ffi.NN_TrainCallback(on_update)
+            _ffi.lib.nn_trainer_set_callback(self._trainer, self._callback, None)
+        else:
+            self._callback = None
+        loss = _ffi.lib.nn_train_fit(self._trainer, _ptr(x), x.shape[0], x.shape[1],
+                                     _ptr(y), y.shape[1])
+        if not history.losses:
+            history.losses.append(float(loss))
+        return history
+
+    def predict(self, inputs: ArrayLike) -> np.ndarray:
+        x = _array(inputs, name="inputs")
+        if x.shape[1] != self.input_dim:
+            raise ValueError(f"inputs must have {self.input_dim} features")
+        output_dim = _ffi.lib.nn_get_output_dim(self._handle)
+        if output_dim == 0:
+            raise RuntimeError("Add at least one layer before predict()")
+        output = np.empty((x.shape[0], output_dim), dtype=np.float32)
+        _ffi.lib.nn_predict(self._handle, _ptr(x), x.shape[0], x.shape[1],
+                            _ptr(output), output_dim)
+        return output
+
+    def export_parameters(self) -> np.ndarray:
+        count = _ffi.lib.nn_get_parameter_count(self._handle)
+        values = np.empty(count, dtype=np.float32)
+        if not _ffi.lib.nn_export_parameters(self._handle, _ptr(values), count):
+            raise _error("Could not export parameters")
+        return values
+
+    def import_parameters(self, parameters: ArrayLike) -> None:
+        values = np.ascontiguousarray(parameters, dtype=np.float32).reshape(-1)
+        expected = _ffi.lib.nn_get_parameter_count(self._handle)
+        if values.size != expected:
+            raise ValueError(f"Expected {expected} parameters, got {values.size}")
+        if not _ffi.lib.nn_import_parameters(self._handle, _ptr(values), values.size):
+            raise _error("Could not import parameters")
+
+    def reset_parameters(self) -> None:
+        _ffi.lib.nn_reset_parameters(self._handle)
+
+    def inspect(self) -> ModelState:
+        layers: list[LayerState] = []
+        for layer_index in range(_ffi.lib.nn_get_layer_count(self._handle)):
+            parameters: list[ParameterState] = []
+            scalar_count = _ffi.lib.nn_get_layer_parameter_count(self._handle, layer_index)
+            layer_name = _name(_ffi.lib.nn_get_layer_name, self._handle, layer_index)
+            description = _name(_ffi.lib.nn_get_layer_description,
+                                self._handle, layer_index)
+            for parameter_index in range(scalar_count):
+                parameter_name = _name(_ffi.lib.nn_get_layer_parameter_name,
+                                       self._handle, layer_index, parameter_index)
+                count = ctypes.c_size_t()
+                rank = ctypes.c_size_t()
+                shape = (ctypes.c_size_t * 8)()
+                ptr = _ffi.lib.nn_get_layer_parameter_data(
+                    self._handle, layer_index, parameter_index,
+                    ctypes.byref(count), shape, 8, ctypes.byref(rank))
+                if not ptr:
+                    break
+                data = np.ctypeslib.as_array(ptr, shape=(count.value,)).copy()
+                data.setflags(write=False)
+                gradient_count = ctypes.c_size_t()
+                gradient_rank = ctypes.c_size_t()
+                gradient_shape = (ctypes.c_size_t * 8)()
+                gradient_ptr = _ffi.lib.nn_get_layer_gradient_data(
+                    self._handle, layer_index, parameter_index,
+                    ctypes.byref(gradient_count), gradient_shape, 8,
+                    ctypes.byref(gradient_rank))
+                stats = (ctypes.c_float(), ctypes.c_float(), ctypes.c_float(), ctypes.c_float())
+                has_stats = _ffi.lib.nn_get_layer_parameter_stats(
+                    self._handle, layer_index, parameter_index,
+                    *(ctypes.byref(value) for value in stats))
+                gradient = None
+                if gradient_ptr:
+                    gradient = np.ctypeslib.as_array(
+                        gradient_ptr, shape=(gradient_count.value,)).copy()
+                    gradient.setflags(write=False)
+                parameter_stats = (TensorStats(
+                    int(data.size), stats[0].value, stats[1].value,
+                    stats[2].value, stats[3].value) if has_stats else None)
+                gradient_stats = _gradient_stats(
+                    self._handle, layer_index, parameter_index)
+                if gradient_stats is not None:
+                    gradient_stats = TensorStats(
+                        int(gradient_count.value), gradient_stats.min,
+                        gradient_stats.max, gradient_stats.mean,
+                        gradient_stats.stddev)
+                parameters.append(ParameterState(
+                    name=parameter_name,
+                    gradient_name=_name(_ffi.lib.nn_get_layer_gradient_name,
+                                        self._handle, layer_index, parameter_index),
+                    data=data,
+                    gradient=gradient,
+                    shape=tuple(shape[i] for i in range(rank.value)),
+                    stats=parameter_stats,
+                    gradient_stats=gradient_stats,
+                ))
+            input_view = _view(_ffi.lib.nn_get_layer_input_data,
+                               self._handle, layer_index)
+            output_view = _view(_ffi.lib.nn_get_layer_output_data,
+                                self._handle, layer_index)
+            input_stats = _stats(_ffi.lib.nn_get_layer_input_stats,
+                                 self._handle, layer_index)
+            output_stats = _stats(_ffi.lib.nn_get_layer_output_stats,
+                                  self._handle, layer_index)
+            if input_stats is not None and input_view is not None:
+                input_stats = TensorStats(input_view.data.size, input_stats.min,
+                                          input_stats.max, input_stats.mean,
+                                          input_stats.stddev)
+            if output_stats is not None and output_view is not None:
+                output_stats = TensorStats(output_view.data.size, output_stats.min,
+                                           output_stats.max, output_stats.mean,
+                                           output_stats.stddev)
+            layers.append(LayerState(
+                name=layer_name,
+                description=description,
+                parameters=tuple(parameters),
+                input=input_view,
+                output=output_view,
+                input_stats=input_stats,
+                output_stats=output_stats,
+            ))
+        return ModelState(tuple(layers), sum(
+            parameter.data.size for layer in layers for parameter in layer.parameters))
+
+    def close(self) -> None:
+        if self._trainer:
+            _ffi.lib.nn_free_trainer(self._trainer)
+            self._trainer = None
         if self._finalizer.alive:
             self._finalizer()
 
-    def __enter__(self):
+    def __enter__(self) -> Sequential:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.free()
+    def __exit__(self, exc_type: type[BaseException] | None,
+                 exc_value: BaseException | None,
+                 traceback: TracebackType | None) -> None:
+        self.close()
 
-class Trainer:
-    def __init__(self, model: Model, optimizer: enums.Optimizer, loss: enums.Loss, cfg: TrainerConfig = None):
-        if not isinstance(model, Model):
-            raise TypeError("Trainer expects a Model instance")
-        t_config = _ffi.NN_TrainerConfig(2000, 4, 1, 0.1)
-        if cfg is not None:
-            t_config.epochs = cfg.epochs
-            t_config.batch_size = cfg.batch_size
-            t_config.shuffle = 1 if cfg.shuffle else 0
-            t_config.learning_rate = cfg.learning_rate
 
-        self._as_void_p = _ffi.lib.nn_create_trainer(model._as_void_p, optimizer, loss, ctypes.byref(t_config))
-        if not self._as_void_p:
-            raise NNError("nn_create_trainer returned NULL")
-        self._finalizer = weakref.finalize(self, _ffi.lib.nn_free_trainer, self._as_void_p)
+def _optimizer_value(optimizer: SGD | AdamW) -> tuple[int, float]:
+    if isinstance(optimizer, SGD):
+        return int(enums.Optimizer.SGD), float(optimizer.learning_rate)
+    if isinstance(optimizer, AdamW):
+        return int(enums.Optimizer.ADAMW), float(optimizer.learning_rate)
+    raise TypeError("optimizer must be SGD or AdamW")
 
-    def fit(self, X: np.ndarray, Y: np.ndarray):
-        X = _ensure_float32_contiguous(X)
-        Y = _ensure_float32_contiguous(Y)
-        if X.ndim == 1:
-            X = X.reshape(1, -1)
-        if Y.ndim == 1:
-            Y = Y.reshape(1, -1)
 
-        n_samples, x_dim = X.shape
-        y_dim = Y.shape[1]
+def _loss_value(loss: MSE | BinaryCrossEntropy) -> int:
+    if isinstance(loss, MSE):
+        return int(enums.Loss.MSE)
+    if isinstance(loss, BinaryCrossEntropy):
+        return int(enums.Loss.BINARY_CROSS_ENTROPY)
+    raise TypeError("loss must be MSE or BinaryCrossEntropy")
 
-        _ffi.lib.nn_train_fit(
-            self._as_void_p,
-            _ptr_from_array(X), n_samples, x_dim,
-            _ptr_from_array(Y), y_dim
-        )
 
-    def free(self):
-        if self._finalizer.alive:
-            self._finalizer()
+def sequential(input_dim: int) -> Sequential:
+    return Sequential(input_dim)
 
-    def __enter__(self):
-        return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.free()
+Model = Sequential

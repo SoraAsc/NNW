@@ -1,18 +1,38 @@
+"""Minimal NNW example: learn the AND logic gate."""
+
 import numpy as np
-from nnw import Model, Trainer, Activation, Optimizer, Loss, TrainerConfig
+
+from nnw import AdamW, BinaryCrossEntropy, sequential
+
 
 def main():
-    with Model(2) as model:
-        model.add_dense(1, Activation.SIGMOID)
+    # Each row is one sample: [input_a, input_b].
+    X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=np.float32)
+    y = np.array([[0], [0], [0], [1]], dtype=np.float32)
 
-        cfg = TrainerConfig(3000, 4, True, 0.01)
-        with Trainer(model, Optimizer.ADAMW, Loss.MSE, cfg) as trainer:
-            X = np.array([[0,0],[0,1],[1,0],[1,1]], dtype=np.float32)
-            Y = np.array([[0],[0],[0],[1]], dtype=np.float32)
-            trainer.fit(X, Y)
+    # Build, compile, train, and predict with the shortest recommended API.
+    model = (
+        sequential(2)
+        .dense(1, "sigmoid")
+        .compile(
+            optimizer=AdamW(learning_rate=0.01),
+            loss=BinaryCrossEntropy(),
+            epochs=3000,
+            batch_size=4,
+        )
+    )
 
-            preds = model.predict(X)
-            print("Predictions:\n", np.round(preds, 2))
+    history = model.fit(X, y)
+    predictions = model.predict(X)
+
+    print(f"Final loss: {history.losses[-1]:.5f}")
+    print("AND predictions:")
+    for sample, prediction in zip(X, predictions):
+        print(f"  {sample.astype(int).tolist()} -> {prediction[0]:.4f}")
+
+
+    model.close()
+
 
 if __name__ == "__main__":
     main()

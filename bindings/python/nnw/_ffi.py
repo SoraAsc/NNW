@@ -40,6 +40,56 @@ lib.nn_get_input_dim.argtypes = [ctypes.c_void_p]
 lib.nn_get_input_dim.restype = ctypes.c_size_t
 lib.nn_get_output_dim.argtypes = [ctypes.c_void_p]
 lib.nn_get_output_dim.restype = ctypes.c_size_t
+lib.nn_get_layer_count.argtypes = [ctypes.c_void_p]
+lib.nn_get_layer_count.restype = ctypes.c_size_t
+lib.nn_get_layer_parameter_count.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+lib.nn_get_layer_parameter_count.restype = ctypes.c_size_t
+lib.nn_get_layer_name.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                  ctypes.c_char_p, ctypes.c_size_t]
+lib.nn_get_layer_name.restype = ctypes.c_size_t
+lib.nn_get_layer_description.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                         ctypes.c_char_p, ctypes.c_size_t]
+lib.nn_get_layer_description.restype = ctypes.c_size_t
+lib.nn_get_layer_parameter_name.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                            ctypes.c_size_t, ctypes.c_char_p,
+                                            ctypes.c_size_t]
+lib.nn_get_layer_parameter_name.restype = ctypes.c_size_t
+lib.nn_get_layer_gradient_name.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                           ctypes.c_size_t, ctypes.c_char_p,
+                                           ctypes.c_size_t]
+lib.nn_get_layer_gradient_name.restype = ctypes.c_size_t
+_layer_data_args = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t),
+                    ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+lib.nn_get_layer_parameter_data.argtypes = _layer_data_args
+lib.nn_get_layer_parameter_data.restype = ctypes.POINTER(ctypes.c_float)
+lib.nn_get_layer_gradient_data.argtypes = _layer_data_args
+lib.nn_get_layer_gradient_data.restype = ctypes.POINTER(ctypes.c_float)
+lib.nn_get_layer_parameter_stats.argtypes = [
+    ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
+    ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
+lib.nn_get_layer_parameter_stats.restype = ctypes.c_int
+lib.nn_get_layer_gradient_stats.argtypes = lib.nn_get_layer_parameter_stats.argtypes
+lib.nn_get_layer_gradient_stats.restype = ctypes.c_int
+_view_data_args = [ctypes.c_void_p, ctypes.c_size_t,
+                   ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t),
+                   ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+lib.nn_get_layer_input_data.argtypes = _view_data_args
+lib.nn_get_layer_input_data.restype = ctypes.POINTER(ctypes.c_float)
+lib.nn_get_layer_output_data.argtypes = _view_data_args
+lib.nn_get_layer_output_data.restype = ctypes.POINTER(ctypes.c_float)
+_view_stats_args = [ctypes.c_void_p, ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
+                    ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
+lib.nn_get_layer_input_stats.argtypes = _view_stats_args
+lib.nn_get_layer_input_stats.restype = ctypes.c_int
+lib.nn_get_layer_output_stats.argtypes = _view_stats_args
+lib.nn_get_layer_output_stats.restype = ctypes.c_int
+lib.nn_get_last_error.argtypes = []
+lib.nn_get_last_error.restype = ctypes.c_char_p
+lib.nn_clear_last_error.argtypes = []
+lib.nn_clear_last_error.restype = None
 
 lib.nn_create_trainer.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(NN_TrainerConfig)]
 lib.nn_create_trainer.restype = ctypes.c_void_p
@@ -49,7 +99,15 @@ lib.nn_train_fit.argtypes = [
     ctypes.POINTER(ctypes.c_float), ctypes.c_size_t, ctypes.c_size_t,
     ctypes.POINTER(ctypes.c_float), ctypes.c_size_t
 ]
-lib.nn_train_fit.restype = None
+lib.nn_train_fit.restype = ctypes.c_float
+lib.nn_get_parameter_count.argtypes = [ctypes.c_void_p]
+lib.nn_get_parameter_count.restype = ctypes.c_size_t
+lib.nn_export_parameters.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t]
+lib.nn_export_parameters.restype = ctypes.c_int
+lib.nn_import_parameters.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t]
+lib.nn_import_parameters.restype = ctypes.c_int
+lib.nn_reset_parameters.argtypes = [ctypes.c_void_p]
+lib.nn_reset_parameters.restype = None
 
 lib.nn_predict.argtypes = [
     ctypes.c_void_p,
@@ -63,3 +121,7 @@ lib.nn_free_model.restype = None
 
 lib.nn_free_trainer.argtypes = [ctypes.c_void_p]
 lib.nn_free_trainer.restype = None
+NN_TrainCallback = ctypes.CFUNCTYPE(
+    None, ctypes.c_float, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p)
+lib.nn_trainer_set_callback.argtypes = [ctypes.c_void_p, NN_TrainCallback, ctypes.c_void_p]
+lib.nn_trainer_set_callback.restype = None

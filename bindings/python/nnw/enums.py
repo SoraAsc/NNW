@@ -14,3 +14,14 @@ class Optimizer(IntEnum):
 class Loss(IntEnum):
     MSE = 0
     BINARY_CROSS_ENTROPY = 1
+
+
+def activation_value(value):
+    if isinstance(value, Activation):
+        return value
+    if isinstance(value, str):
+        try:
+            return Activation[value.upper()]
+        except KeyError as exc:
+            raise ValueError(f"Unknown activation: {value}") from exc
+    raise TypeError("activation must be an Activation value or string")

@@ -102,6 +102,7 @@ ModelState Model::inspect_state() {
     state.info.name = layer->info();
     state.info.description = layer->detailed_info();
     state.parameter_names = layer->parameter_names();
+    state.info.parameter_names = state.parameter_names;
     state.gradient_names = state.parameter_names;
     state.input = layer->input_view();
     state.output = layer->output_view();
