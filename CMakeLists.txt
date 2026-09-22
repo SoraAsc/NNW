@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.15)
 project(NeuralWrapper LANGUAGES CXX)
 
 include(CTest)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 # -----------------------
 # Global Settings
@@ -73,7 +75,10 @@ else()
   endif()
 
   add_library(nn SHARED ${LIB_SRCS})
-  target_include_directories(nn PUBLIC ${PROJECT_SOURCE_DIR}/include)
+  target_include_directories(nn PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
 
   set_target_properties(nn PROPERTIES
     OUTPUT_NAME "nn"
@@ -139,10 +144,32 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
   # Installation rules
   # -----------------------
   install(TARGETS nn
-    LIBRARY DESTINATION lib
-    ARCHIVE DESTINATION lib
+    EXPORT NNWTargets
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION bin
   )
-  install(DIRECTORY include/ DESTINATION include)
+  install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(EXPORT NNWTargets
+    FILE NNWTargets.cmake
+    NAMESPACE NNW::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/NNW
+  )
+
+  configure_package_config_file(
+    ${PROJECT_SOURCE_DIR}/cmake/NNWConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/NNWConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/NNW
+  )
+  write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/NNWConfigVersion.cmake
+    VERSION 0.1.0
+    COMPATIBILITY SameMajorVersion
+  )
+  install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/NNWConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/NNWConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/NNW
+  )
 
 endif()

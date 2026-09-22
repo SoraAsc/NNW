@@ -2,7 +2,8 @@
 /build/
 /build-wasm/
 /build-benchmark/
-/build-test*/
+/build-*/
+/compile_commands.json
 /emsdk/
 CMakeFiles/
 CMakeCache.txt
