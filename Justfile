@@ -66,6 +66,12 @@ python-package: python-venv
     {{PYTHON}} -m pip install --upgrade build
     {{PYTHON}} -m build -w bindings/python
 
+# Compila a biblioteca nativa e executa os testes do binding Python.
+python-test:
+    cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
+    cmake --build build-python --config Release --target nn --parallel
+    PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
+
 # Remove apenas os diretórios de build gerados pelo projeto.
 clean:
     rm -rf {{BUILD_DIR}} {{WASM_BUILD_DIR}} {{TEST_BUILD_DIR}} build-benchmark

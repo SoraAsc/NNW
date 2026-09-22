@@ -1,4 +1,5 @@
 from enum import IntEnum
+from typing import TypeAlias
 
 class Activation(IntEnum):
     LINEAR = 0
@@ -16,7 +17,10 @@ class Loss(IntEnum):
     BINARY_CROSS_ENTROPY = 1
 
 
-def activation_value(value):
+ActivationLike: TypeAlias = Activation | str
+
+
+def activation_value(value: ActivationLike) -> Activation:
     if isinstance(value, Activation):
         return value
     if isinstance(value, str):

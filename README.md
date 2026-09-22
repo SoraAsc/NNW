@@ -34,6 +34,18 @@ For the recommended ergonomic C++ interface, use [`include/nnw/nnw.h`](include/n
 and read the [C++ guide](docs/cpp_guide.md). The C++ facade and the C-compatible API
 share the same underlying model and training implementation.
 
+## Python API
+
+The Python binding provides both a concise fluent API and an explicit
+`Sequential` API, with NumPy inputs, typed training updates, model inspection,
+and parameter import/export. See the [Python API reference](docs/python_api.md).
+
+Run its tests with:
+
+```sh
+just python-test
+```
+
 ## WebAssembly build
 
 With Emscripten available in the current shell:

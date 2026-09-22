@@ -12,9 +12,11 @@ def _load_native():
     except Exception:
         pass
     here = os.path.dirname(__file__)
-    local_lib_path = os.path.abspath(os.path.join(here, "..", "..", "..", "build", libname))
-    if os.path.exists(local_lib_path):
-        return ctypes.CDLL(local_lib_path)
+    project_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
+    for build_dir in ("build-python", "build", "build-test"):
+        local_lib_path = os.path.join(project_root, build_dir, libname)
+        if os.path.exists(local_lib_path):
+            return ctypes.CDLL(local_lib_path)
     raise OSError(f"Could not find native library {libname}.")
 
 lib = _load_native()
