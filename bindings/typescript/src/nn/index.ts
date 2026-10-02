@@ -16,8 +16,30 @@ export interface TrainingUpdate {
   loss: number;
   epoch: number;
   step: number;
-  parameters: Float32Array;
+  state: ModelState;
 }
+
+export interface TensorStats { count: number; min: number; max: number; mean: number; stddev: number }
+export interface TensorState { data: Float32Array; shape: number[] }
+export interface ParameterState {
+  name: string;
+  gradientName: string;
+  data: Float32Array;
+  gradient: Float32Array | null;
+  shape: number[];
+  stats: TensorStats | null;
+  gradientStats: TensorStats | null;
+}
+export interface LayerState {
+  name: string;
+  description: string;
+  parameters: ParameterState[];
+  input: TensorState | null;
+  output: TensorState | null;
+  inputStats: TensorStats | null;
+  outputStats: TensorStats | null;
+}
+export interface ModelState { layers: LayerState[]; totalParameters: number }
 
 /**
  * A feed-forward network living in wasm memory.
@@ -39,8 +61,15 @@ export class NeuralNetwork {
   private disposed = false;
 
   /** @internal use `createModel` on the NNW instance instead of calling this directly */
-  constructor(private readonly wasm: WasmBinding, inputDim: number) {
-    this.handle = wasm.raw._nn_create_model(inputDim);
+  constructor(private readonly wasm: WasmBinding, inputDimOrHandle: number, takeOwnership = false) {
+    if (takeOwnership) {
+      if (!inputDimOrHandle) throw new Error("A valid native model handle is required");
+      this.handle = inputDimOrHandle;
+      return;
+    }
+    if (!Number.isInteger(inputDimOrHandle) || inputDimOrHandle <= 0) throw new Error("inputDim must be a positive integer");
+    this.handle = wasm.raw._nn_create_model(inputDimOrHandle);
+    if (!this.handle) throw this.nativeError("Could not create model");
   }
 
   /** Appends a dense layer. Returns `this` so calls can be chained. */
@@ -49,6 +78,7 @@ export class NeuralNetwork {
     if (!Number.isInteger(units) || units <= 0)
       throw new Error(`Dense layer units must be a positive integer, got ${units}`);
     this.wasm.raw._nn_add_dense(this.handle, units, resolveActivation(activation));
+    this.throwIfNativeError("Could not add dense layer");
     return this;
   }
 
@@ -93,6 +123,75 @@ export class NeuralNetwork {
   resetParameters(): void {
     this.assertAlive();
     this.wasm.raw._nn_reset_parameters(this.handle);
+    this.throwIfNativeError("Could not reset model parameters");
+  }
+
+  /** Copies architecture, weights, gradients and the latest layer activations. */
+  inspect(): ModelState {
+    this.assertAlive();
+    const raw = this.wasm.raw;
+    const layers: LayerState[] = [];
+    let totalParameters = 0;
+    for (let layer = 0; layer < raw._nn_get_layer_count(this.handle); ++layer) {
+      const parameters: ParameterState[] = [];
+      const parameterCount = raw._nn_get_layer_tensor_count(this.handle, layer);
+      for (let parameter = 0; parameter < parameterCount; ++parameter) {
+        const item = this.readTensor((count, shape, capacity, rank) =>
+          raw._nn_get_layer_parameter_data(this.handle, layer, parameter, count, shape, capacity, rank));
+        const gradient = this.readTensor((count, shape, capacity, rank) =>
+          raw._nn_get_layer_gradient_data(this.handle, layer, parameter, count, shape, capacity, rank));
+        const data = item?.data ?? new Float32Array();
+        const parameterState: ParameterState = {
+          name: this.readName((out, capacity) => raw._nn_get_layer_parameter_name(this.handle, layer, parameter, out, capacity)),
+          gradientName: this.readName((out, capacity) => raw._nn_get_layer_gradient_name(this.handle, layer, parameter, out, capacity)),
+          data,
+          gradient: gradient?.data ?? null,
+          shape: item?.shape ?? [],
+          stats: this.readStats((out) => raw._nn_get_layer_parameter_stats(this.handle, layer, parameter, out), data.length),
+          gradientStats: gradient ? this.readStats((out) => raw._nn_get_layer_gradient_stats(this.handle, layer, parameter, out), gradient.data.length) : null,
+        };
+        totalParameters += data.length;
+        parameters.push(parameterState);
+      }
+      layers.push({
+        name: this.readName((out, capacity) => raw._nn_get_layer_name(this.handle, layer, out, capacity)),
+        description: this.readName((out, capacity) => raw._nn_get_layer_description(this.handle, layer, out, capacity)),
+        parameters,
+        input: this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_input_data(this.handle, layer, count, shape, capacity, rank)),
+        output: this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_output_data(this.handle, layer, count, shape, capacity, rank)),
+        inputStats: this.readStats((out) => raw._nn_get_layer_input_stats(this.handle, layer, out)),
+        outputStats: this.readStats((out) => raw._nn_get_layer_output_stats(this.handle, layer, out)),
+      });
+    }
+    return { layers, totalParameters };
+  }
+
+  save(path: string): void {
+    this.assertAlive();
+    this.wasm.raw._nn_clear_last_error();
+    const pathPtr = this.wasm.memory.allocCString(path);
+    try {
+      if (!this.wasm.raw._nn_save_model(this.handle, pathPtr)) this.throwIfNativeError("Could not save model");
+    } finally { this.wasm.memory.free(pathPtr); }
+  }
+
+  static load(wasm: WasmBinding, path: string): NeuralNetwork {
+    wasm.raw._nn_clear_last_error();
+    const pathPtr = wasm.memory.allocCString(path);
+    try {
+      const handle = wasm.raw._nn_load_model(pathPtr);
+      if (!handle) {
+        const message = wasm.memory.readCString(wasm.raw._nn_get_last_error());
+        wasm.raw._nn_clear_last_error();
+        throw new Error(`Could not load model: ${message || "unknown native error"}`);
+      }
+      return new NeuralNetwork(wasm, handle, true);
+    } finally { wasm.memory.free(pathPtr); }
+  }
+
+  /** @internal */
+  static fromHandle(wasm: WasmBinding, handle: number): NeuralNetwork {
+    return new NeuralNetwork(wasm, handle, true);
   }
 
   /** Runs batched inference and returns a flat sample-major output array. */
@@ -129,6 +228,56 @@ export class NeuralNetwork {
   get id(): number {
     this.assertAlive();
     return this.handle;
+  }
+
+  private readName(read: (output: number, capacity: number) => number): string {
+    const size = read(0, 0);
+    if (!size) return "";
+    const ptr = this.wasm.memory.allocOutput(size);
+    try {
+      read(ptr, size);
+      return this.wasm.memory.readCString(ptr);
+    } finally { this.wasm.memory.free(ptr); }
+  }
+
+  private readStats(read: (output: number) => number, count = 0): TensorStats | null {
+    const ptr = this.wasm.memory.allocOutput(4);
+    try {
+      if (!read(ptr)) return null;
+      const values = new Float32Array(this.wasm.raw.HEAPF32.buffer, ptr, 4);
+      return { count, min: values[0]!, max: values[1]!, mean: values[2]!, stddev: values[3]! };
+    } finally { this.wasm.memory.free(ptr); }
+  }
+
+  private readTensor(read: (count: number, shape: number, capacity: number, rank: number) => number): TensorState | null {
+    const countPtr = this.wasm.memory.allocOutput(1);
+    const shapePtr = this.wasm.memory.allocOutput(8);
+    const rankPtr = this.wasm.memory.allocOutput(1);
+    const capacity = 8;
+    try {
+      const dataPtr = read(countPtr, shapePtr, capacity, rankPtr);
+      if (!dataPtr) return null;
+      const heap32 = this.wasm.raw.HEAPU32;
+      const count = heap32[countPtr >> 2]!;
+      const rank = heap32[rankPtr >> 2]!;
+      const data = new Float32Array(this.wasm.raw.HEAPF32.buffer, dataPtr, count).slice();
+      const shape = Array.from(heap32.subarray(shapePtr >> 2, (shapePtr >> 2) + rank));
+      return { data, shape };
+    } finally {
+      this.wasm.memory.free(countPtr);
+      this.wasm.memory.free(shapePtr);
+      this.wasm.memory.free(rankPtr);
+    }
+  }
+
+  private nativeError(prefix: string): Error {
+    const message = this.wasm.memory.readCString(this.wasm.raw._nn_get_last_error());
+    this.wasm.raw._nn_clear_last_error();
+    return new Error(`${prefix}: ${message || "unknown native error"}`);
+  }
+
+  private throwIfNativeError(prefix: string): void {
+    if (this.wasm.raw._nn_get_last_error()) throw this.nativeError(prefix);
   }
 
   /** Frees the underlying wasm model. Safe to call more than once. */
@@ -197,7 +346,7 @@ export class NeuralNetworkTrainer {
       if (!addFunction) throw new Error("This WebAssembly build does not support callbacks");
       callbackPtr = addFunction((...args: number[]) => {
         const [loss, epoch, step] = args;
-        try { callback({ loss, epoch, step, parameters: this.model.exportParameters() }); }
+        try { callback({ loss, epoch, step, state: this.model.inspect() }); }
         catch (error) { callbackErrors.push(error); }
       }, "vfiiii");
       this.wasm.raw._nn_trainer_set_callback(this.handle, callbackPtr, 0);

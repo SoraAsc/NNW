@@ -51,6 +51,8 @@ lib.nn_get_layer_count.argtypes = [ctypes.c_void_p]
 lib.nn_get_layer_count.restype = ctypes.c_size_t
 lib.nn_get_layer_parameter_count.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 lib.nn_get_layer_parameter_count.restype = ctypes.c_size_t
+lib.nn_get_layer_tensor_count.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+lib.nn_get_layer_tensor_count.restype = ctypes.c_size_t
 lib.nn_get_layer_name.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
                                   ctypes.c_char_p, ctypes.c_size_t]
 lib.nn_get_layer_name.restype = ctypes.c_size_t

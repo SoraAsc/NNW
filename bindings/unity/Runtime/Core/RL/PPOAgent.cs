@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using AOT;
 using NNW.Core.NN;
 using NNW.Interop;
 
@@ -13,12 +14,19 @@ namespace NNW.Core.RL
         public float Entropy { get; private set; }
         public ulong Epoch { get; private set; }
         public ulong Step { get; private set; }
-        public float[] ActorParameters { get; private set; }
-        public float[] CriticParameters { get; private set; }
+        public ModelState Actor { get; private set; }
+        public ModelState Critic { get; private set; }
         public PPOUpdate(float policy, float value, float entropy, ulong epoch, ulong step,
-            float[] actor, float[] critic)
-        { PolicyLoss = policy; ValueLoss = value; Entropy = entropy; Epoch = epoch; Step = step;
-          ActorParameters = actor; CriticParameters = critic; }
+            ModelState actor, ModelState critic)
+        { 
+            PolicyLoss = policy; 
+            ValueLoss = value; 
+            Entropy = entropy; 
+            Epoch = epoch; 
+            Step = step;
+            Actor = actor; 
+            Critic = critic; 
+        }
     }
 
     public sealed class PPOAgentConfig
@@ -33,11 +41,18 @@ namespace NNW.Core.RL
 
     public sealed class PPOAgent : IDisposable
     {
+        private sealed class CallbackContext
+        {
+            public PPOAgent Owner;
+            public Action<PPOUpdate> Callback;
+        }
+
+        private static readonly RL_PPOUpdateCallback NativeCallback = OnNativeUpdate;
         private readonly Model actor, critic;
         private readonly IntPtr actorPtr, criticPtr;
         private bool actorRef, criticRef, disposed;
         private NativePPOAgentHandle handle;
-        private RL_PPOUpdateCallback nativeCallback;
+        private GCHandle callbackContext;
         private readonly List<Exception> callbackErrors = new List<Exception>();
         public uint NumEnvs { get; private set; }
         public uint StateDim { get; private set; }
@@ -95,20 +110,39 @@ namespace NNW.Core.RL
         public void SetUpdateCallback(Action<PPOUpdate> callback)
         {
             ThrowIfDisposed(); callbackErrors.Clear();
-#if UNITY_WEBGL && !UNITY_EDITOR
-            if (callback != null) throw new NotSupportedException("PPO callbacks are not available in Unity WebGL yet");
-#endif
-            if (callback == null) { nativeCallback = null; RLInterop.rl_ppo_clear_last_error(); RLInterop.rl_ppo_set_update_callback(handle.DangerousGetHandle(), null, IntPtr.Zero); CheckNativeError("Could not clear PPO callback"); return; }
-            nativeCallback = delegate(float policy, float value, float entropy, UIntPtr epoch,
-                UIntPtr step, IntPtr actorHandle, IntPtr criticHandle, IntPtr userData)
-            {
-                try { callback(new PPOUpdate(policy, value, entropy, epoch.ToUInt64(), step.ToUInt64(),
-                    Export(actorHandle), Export(criticHandle))); }
-                catch (Exception ex) { callbackErrors.Add(ex); }
-            };
+            ClearUpdateCallback();
+            if (callback == null) return;
+            callbackContext = GCHandle.Alloc(new CallbackContext { Owner = this, Callback = callback });
             RLInterop.rl_ppo_clear_last_error();
-            RLInterop.rl_ppo_set_update_callback(handle.DangerousGetHandle(), nativeCallback, IntPtr.Zero);
+            RLInterop.rl_ppo_set_update_callback(handle.DangerousGetHandle(), NativeCallback,
+                GCHandle.ToIntPtr(callbackContext));
             CheckNativeError("Could not set PPO callback");
+        }
+
+        [MonoPInvokeCallback(typeof(RL_PPOUpdateCallback))]
+        private static void OnNativeUpdate(float policy, float value, float entropy,
+            UIntPtr epoch, UIntPtr step, IntPtr actorHandle, IntPtr criticHandle, IntPtr userData)
+        {
+            if (userData == IntPtr.Zero) return;
+            var context = (CallbackContext)GCHandle.FromIntPtr(userData).Target;
+            try
+            {
+                context.Callback(new PPOUpdate(policy, value, entropy, epoch.ToUInt64(),
+                    step.ToUInt64(), context.Owner.actor.Inspect(), context.Owner.critic.Inspect()));
+            }
+            catch (Exception ex)
+            {
+                context.Owner.callbackErrors.Add(ex);
+            }
+        }
+
+        private void ClearUpdateCallback()
+        {
+            if (handle == null) return;
+            RLInterop.rl_ppo_clear_last_error();
+            RLInterop.rl_ppo_set_update_callback(handle.DangerousGetHandle(), null, IntPtr.Zero);
+            CheckNativeError("Could not clear PPO callback");
+            if (callbackContext.IsAllocated) callbackContext.Free();
         }
 
         public void CollectStep(float[] states, float[] actions, float[] logProbs, float[] values)
@@ -140,13 +174,6 @@ namespace NNW.Core.RL
             if (callbackErrors.Count > 0) { Exception ex = callbackErrors[0]; callbackErrors.Clear(); throw new InvalidOperationException("PPO callback failed", ex); }
         }
 
-        private static float[] Export(IntPtr model)
-        {
-            int count = checked((int)NNInterop.nn_get_parameter_count(model).ToUInt64());
-            float[] values = new float[count];
-            if (!NNInterop.nn_export_parameters(model, values, new UIntPtr((uint)count))) throw new InvalidOperationException("Failed to inspect model parameters");
-            return values;
-        }
         private static void Check(float[] values, int length, string name)
         { if (values == null || values.Length != length) throw new ArgumentException("Invalid buffer length", name); }
         private static Exception NativeError(string prefix)
@@ -162,8 +189,12 @@ namespace NNW.Core.RL
         { if (actorRef) { actor.NativeHandle.DangerousRelease(); actorRef = false; } if (criticRef) { critic.NativeHandle.DangerousRelease(); criticRef = false; } }
         public void Dispose()
         {
-            if (disposed) return; disposed = true; if (handle != null) handle.Dispose();
-            nativeCallback = null; ReleaseModelRefs(); GC.SuppressFinalize(this);
+            if (disposed) return;
+            ClearUpdateCallback();
+            disposed = true;
+            if (handle != null) handle.Dispose();
+            ReleaseModelRefs(); 
+            GC.SuppressFinalize(this);
         }
     }
 }

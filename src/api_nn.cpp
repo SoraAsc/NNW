@@ -86,6 +86,11 @@ size_t nn_get_layer_parameter_count(const NN_Model* model, size_t layer_index) {
   return info.layers[layer_index].parameter_count;
 }
 
+size_t nn_get_layer_tensor_count(const NN_Model* model, size_t layer_index) {
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
+  return model->impl.layers()[layer_index]->get_parameters().size();
+}
+
 static size_t copy_inspection_name(const std::string& name, char* out, size_t capacity) {
   const size_t required = name.size() + 1;
   if (out && capacity > 0) {

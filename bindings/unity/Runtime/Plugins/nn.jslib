@@ -2,6 +2,32 @@ mergeInto(LibraryManager.library, {
 
   $NNState: {
     module: null, ready: false, loading: false, nnErrorCopy: 0, rlErrorCopy: 0,
+    tensorCopy: 0, tensorCopyCapacity: 0,
+    callbackBridges: {},
+    forwardCallback: function (signature, callback, args) {
+      if (!callback) return;
+      var dynCall = Module['dynCall_' + signature];
+      if (dynCall) return dynCall.apply(null, [callback].concat(args));
+      var table = Module.wasmTable || (Module.asm && Module.asm.__indirect_function_table);
+      if (table) return table.get(callback).apply(null, args);
+      throw new Error('Unity WebGL callback table is unavailable');
+    },
+    setCallback: function (key, signature, callback, userData, setter, nativeHandle) {
+      var previous = NNState.callbackBridges[key];
+      if (previous) {
+        setter(nativeHandle, 0, 0);
+        NNState.module.removeFunction(previous);
+        delete NNState.callbackBridges[key];
+      }
+      if (!callback) return;
+      var bridge = NNState.module.addFunction(function () {
+        var args = Array.prototype.slice.call(arguments);
+        args[args.length - 1] = userData;
+        NNState.forwardCallback(signature, callback, args);
+      }, signature);
+      NNState.callbackBridges[key] = bridge;
+      setter(nativeHandle, bridge, 0);
+    },
     copyPath: function (hostPtr) {
       var value = Module.UTF8ToString(hostPtr);
       var bytes = new TextEncoder().encode(value);
@@ -9,6 +35,32 @@ mergeInto(LibraryManager.library, {
       NNState.module.HEAPU8.set(bytes, ptr);
       NNState.module.HEAPU8[ptr + bytes.length] = 0;
       return ptr;
+    },
+    copyTensorResult: function (symbol, args, countOut, shapeOut, capacity, rankOut, output) {
+      var countPtr = NNState.module._malloc(4), rankPtr = NNState.module._malloc(4);
+      var shapePtr = NNState.module._malloc(capacity * 4);
+      var dataPtr = NNState.module['_' + symbol.slice(1)].apply(null, args.concat([countPtr, shapePtr, capacity, rankPtr]));
+      var count = NNState.module.HEAPU32[countPtr >> 2], rank = NNState.module.HEAPU32[rankPtr >> 2];
+      if (dataPtr) {
+        if (count > NNState.tensorCopyCapacity) {
+          if (NNState.tensorCopy) Module._free(NNState.tensorCopy);
+          NNState.tensorCopy = Module._malloc(count * 4);
+          NNState.tensorCopyCapacity = count;
+        }
+        Module.HEAPU32[countOut >> 2] = count;
+        Module.HEAPU32[rankOut >> 2] = rank;
+        Module.HEAPU32.set(NNState.module.HEAPU32.subarray(shapePtr >> 2, (shapePtr >> 2) + Math.min(rank, capacity)), shapeOut >> 2);
+        Module.HEAPF32.set(NNState.module.HEAPF32.subarray(dataPtr >> 2, (dataPtr >> 2) + count), NNState.tensorCopy >> 2);
+      }
+      NNState.module._free(countPtr); NNState.module._free(shapePtr); NNState.module._free(rankPtr);
+      return dataPtr ? NNState.tensorCopy : 0;
+    },
+    copyStatsResult: function (symbol, args, output) {
+      var nativeOut = NNState.module._malloc(16);
+      var ok = NNState.module['_' + symbol.slice(1)].apply(null, args.concat([nativeOut]));
+      if (ok) Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeOut >> 2, (nativeOut >> 2) + 4), output >> 2);
+      NNState.module._free(nativeOut);
+      return ok;
     }
   },
 
@@ -91,7 +143,11 @@ mergeInto(LibraryManager.library, {
 
   rl_ppo_free_agent__sig: 'vi',
   rl_ppo_free_agent__deps: ['$NNState'],
-  rl_ppo_free_agent: function (agent) { NNState.module._rl_ppo_free_agent(agent); },
+  rl_ppo_free_agent: function (agent) {
+    NNState.setCallback('ppo:' + agent, 'vfffiiiii', 0, 0,
+      NNState.module._rl_ppo_set_update_callback, agent);
+    NNState.module._rl_ppo_free_agent(agent);
+  },
 
   rl_ppo_set_training__sig: 'vii',
   rl_ppo_set_training__deps: ['$NNState'],
@@ -112,7 +168,8 @@ mergeInto(LibraryManager.library, {
   rl_ppo_set_update_callback__sig: 'viii',
   rl_ppo_set_update_callback__deps: ['$NNState'],
   rl_ppo_set_update_callback: function (agent, callback, user_data) {
-    NNState.module._rl_ppo_set_update_callback(agent, callback, user_data);
+    NNState.setCallback('ppo:' + agent, 'vfffiiiii', callback, user_data,
+      NNState.module._rl_ppo_set_update_callback, agent);
   },
 
   rl_ppo_collect_step__sig: 'viiiii',
@@ -226,6 +283,102 @@ mergeInto(LibraryManager.library, {
     return NNState.module._nn_get_output_dim(model);
   },
 
+  nn_get_layer_count__sig: 'ii',
+  nn_get_layer_count__deps: ['$NNState'],
+  nn_get_layer_count: function (model) { return NNState.module._nn_get_layer_count(model); },
+
+  nn_get_layer_parameter_count__sig: 'iii',
+  nn_get_layer_parameter_count__deps: ['$NNState'],
+  nn_get_layer_parameter_count: function (model, layer) { return NNState.module._nn_get_layer_parameter_count(model, layer); },
+
+  nn_get_layer_tensor_count__sig: 'iii',
+  nn_get_layer_tensor_count__deps: ['$NNState'],
+  nn_get_layer_tensor_count: function (model, layer) { return NNState.module._nn_get_layer_tensor_count(model, layer); },
+
+  nn_get_layer_name__sig: 'iiii',
+  nn_get_layer_name__deps: ['$NNState'],
+  nn_get_layer_name: function (model, layer, output, capacity) {
+    var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
+    var required = NNState.module._nn_get_layer_name(model, layer, nativeOut, capacity);
+    if (nativeOut) { Module.HEAPU8.set(NNState.module.HEAPU8.subarray(nativeOut, nativeOut + capacity), output); NNState.module._free(nativeOut); }
+    return required;
+  },
+
+  nn_get_layer_description__sig: 'iiii',
+  nn_get_layer_description__deps: ['$NNState'],
+  nn_get_layer_description: function (model, layer, output, capacity) {
+    var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
+    var required = NNState.module._nn_get_layer_description(model, layer, nativeOut, capacity);
+    if (nativeOut) { Module.HEAPU8.set(NNState.module.HEAPU8.subarray(nativeOut, nativeOut + capacity), output); NNState.module._free(nativeOut); }
+    return required;
+  },
+
+  nn_get_layer_parameter_name__sig: 'iiiii',
+  nn_get_layer_parameter_name__deps: ['$NNState'],
+  nn_get_layer_parameter_name: function (model, layer, parameter, output, capacity) {
+    var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
+    var required = NNState.module._nn_get_layer_parameter_name(model, layer, parameter, nativeOut, capacity);
+    if (nativeOut) { Module.HEAPU8.set(NNState.module.HEAPU8.subarray(nativeOut, nativeOut + capacity), output); NNState.module._free(nativeOut); }
+    return required;
+  },
+
+  nn_get_layer_gradient_name__sig: 'iiiii',
+  nn_get_layer_gradient_name__deps: ['$NNState'],
+  nn_get_layer_gradient_name: function (model, layer, gradient, output, capacity) {
+    var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
+    var required = NNState.module._nn_get_layer_gradient_name(model, layer, gradient, nativeOut, capacity);
+    if (nativeOut) { Module.HEAPU8.set(NNState.module.HEAPU8.subarray(nativeOut, nativeOut + capacity), output); NNState.module._free(nativeOut); }
+    return required;
+  },
+
+  nn_get_layer_parameter_data__sig: 'iiiiiiii',
+  nn_get_layer_parameter_data__deps: ['$NNState'],
+  nn_get_layer_parameter_data: function (model, layer, parameter, count, shape, capacity, rank) {
+    return NNState.copyTensorResult('_nn_get_layer_parameter_data', [model, layer, parameter], count, shape, capacity, rank);
+  },
+
+  nn_get_layer_gradient_data__sig: 'iiiiiiii',
+  nn_get_layer_gradient_data__deps: ['$NNState'],
+  nn_get_layer_gradient_data: function (model, layer, parameter, count, shape, capacity, rank) {
+    return NNState.copyTensorResult('_nn_get_layer_gradient_data', [model, layer, parameter], count, shape, capacity, rank);
+  },
+
+  nn_get_layer_input_data__sig: 'iiiiiii',
+  nn_get_layer_input_data__deps: ['$NNState'],
+  nn_get_layer_input_data: function (model, layer, count, shape, capacity, rank) {
+    return NNState.copyTensorResult('_nn_get_layer_input_data', [model, layer], count, shape, capacity, rank);
+  },
+
+  nn_get_layer_output_data__sig: 'iiiiiii',
+  nn_get_layer_output_data__deps: ['$NNState'],
+  nn_get_layer_output_data: function (model, layer, count, shape, capacity, rank) {
+    return NNState.copyTensorResult('_nn_get_layer_output_data', [model, layer], count, shape, capacity, rank);
+  },
+
+  nn_get_layer_parameter_stats__sig: 'iiiiiii',
+  nn_get_layer_parameter_stats__deps: ['$NNState'],
+  nn_get_layer_parameter_stats: function (model, layer, parameter, output) {
+    return NNState.copyStatsResult('_nn_get_layer_parameter_stats', [model, layer, parameter], output);
+  },
+
+  nn_get_layer_gradient_stats__sig: 'iiiiiii',
+  nn_get_layer_gradient_stats__deps: ['$NNState'],
+  nn_get_layer_gradient_stats: function (model, layer, gradient, output) {
+    return NNState.copyStatsResult('_nn_get_layer_gradient_stats', [model, layer, gradient], output);
+  },
+
+  nn_get_layer_input_stats__sig: 'iiiiii',
+  nn_get_layer_input_stats__deps: ['$NNState'],
+  nn_get_layer_input_stats: function (model, layer, output) {
+    return NNState.copyStatsResult('_nn_get_layer_input_stats', [model, layer], output);
+  },
+
+  nn_get_layer_output_stats__sig: 'iiiiii',
+  nn_get_layer_output_stats__deps: ['$NNState'],
+  nn_get_layer_output_stats: function (model, layer, output) {
+    return NNState.copyStatsResult('_nn_get_layer_output_stats', [model, layer], output);
+  },
+
   nn_model_get_internal__sig: 'ii',
   nn_model_get_internal__deps: ['$NNState'],
   nn_model_get_internal: function (model) {
@@ -266,11 +419,29 @@ mergeInto(LibraryManager.library, {
   nn_reset_parameters__deps: ['$NNState'],
   nn_reset_parameters: function (model) { NNState.module._nn_reset_parameters(model); },
 
+  nn_save_model__sig: 'iii',
+  nn_save_model__deps: ['$NNState'],
+  nn_save_model: function (model, path) {
+    var nativePath = NNState.copyPath(path);
+    var saved = NNState.module._nn_save_model(model, nativePath);
+    NNState.module._free(nativePath);
+    return saved;
+  },
+
+  nn_load_model__sig: 'ii',
+  nn_load_model__deps: ['$NNState'],
+  nn_load_model: function (path) {
+    var nativePath = NNState.copyPath(path);
+    var model = NNState.module._nn_load_model(nativePath);
+    NNState.module._free(nativePath);
+    return model;
+  },
+
   nn_trainer_set_callback__sig: 'viii',
   nn_trainer_set_callback__deps: ['$NNState'],
   nn_trainer_set_callback: function (trainer, callback, userData) {
-    if (callback) throw new Error('Training callbacks are unavailable in Unity WebGL');
-    NNState.module._nn_trainer_set_callback(trainer, 0, 0);
+    NNState.setCallback('trainer:' + trainer, 'vfiiii', callback, userData,
+      NNState.module._nn_trainer_set_callback, trainer);
   },
 
   nn_create_trainer__sig: 'iiiii',
@@ -287,6 +458,8 @@ mergeInto(LibraryManager.library, {
   nn_free_trainer__sig: 'vi',
   nn_free_trainer__deps: ['$NNState'],
   nn_free_trainer: function (trainer) {
+    NNState.setCallback('trainer:' + trainer, 'vfiiii', 0, 0,
+      NNState.module._nn_trainer_set_callback, trainer);
     NNState.module._nn_free_trainer(trainer);
   },
 

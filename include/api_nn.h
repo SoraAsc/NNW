@@ -51,6 +51,9 @@ extern "C" {
   API size_t nn_get_input_dim(const NN_Model* model);
   API size_t nn_get_output_dim(const  NN_Model* model);
   API size_t nn_get_layer_count(const NN_Model* model);
+  // Number of parameter tensors owned by a layer (weights, bias, etc.).
+  API size_t nn_get_layer_tensor_count(const NN_Model* model, size_t layer_index);
+  // Total scalar values across a layer's trainable parameter tensors.
   API size_t nn_get_layer_parameter_count(const NN_Model* model, size_t layer_index);
   // Returns required buffer size including the terminating null byte.
   API size_t nn_get_layer_name(const NN_Model* model, size_t layer_index,

@@ -18,7 +18,7 @@ namespace Examples
                 numEnvs: 1, rolloutSteps: 8, minibatchSize: 4, epochs: 2);
             agent.SetUpdateCallback(update => Console.WriteLine(
                 $"step={update.Step} policy={update.PolicyLoss:F4} value={update.ValueLoss:F4} " +
-                $"entropy={update.Entropy:F4} actor_parameters={update.ActorParameters.Length}"));
+                $"entropy={update.Entropy:F4} actor_parameters={update.Actor.TotalParameters}"));
 
             int stateIndex = 0;
             for (int rollout = 0; rollout < 10; rollout++)

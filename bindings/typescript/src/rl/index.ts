@@ -1,5 +1,6 @@
 import type { WasmBinding } from "../core/wasm.js";
 import type { NeuralNetwork } from "../nn/index.js";
+import type { ModelState } from "../nn/index.js";
 import {
   ActionSpace,
   type PPOAgentConfig,
@@ -167,15 +168,15 @@ export class PPOAgent {
     this.wasm.raw._rl_ppo_set_training(this.handle, enabled ? 1 : 0);
   }
 
-  /** Receives metrics and copied actor/critic parameter arrays per minibatch. */
+  /** Receives metrics and copied actor/critic model snapshots per minibatch. */
   setUpdateCallback(callback: ((update: {
     policyLoss: number;
     valueLoss: number;
     entropy: number;
     epoch: number;
     step: number;
-    actorParameters: Float32Array;
-    criticParameters: Float32Array;
+    actor: ModelState;
+    critic: ModelState;
   }) => void) | undefined): void {
     this.assertAlive();
     if (this.updateCallbackPtr) {
@@ -190,8 +191,8 @@ export class PPOAgent {
       const [policyLoss, valueLoss, entropy, epoch, step] = args;
       callback({
         policyLoss, valueLoss, entropy, epoch, step,
-        actorParameters: this.actor.exportParameters(),
-        criticParameters: this.critic.exportParameters(),
+        actor: this.actor.inspect(),
+        critic: this.critic.inspect(),
       });
     }, "vfffiiiii");
     this.wasm.raw._rl_ppo_set_update_callback(this.handle, this.updateCallbackPtr, 0);

@@ -46,6 +46,58 @@ namespace NNW.Interop
         public static extern UIntPtr nn_get_output_dim(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_count(IntPtr model);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_parameter_count(IntPtr model, UIntPtr layer);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_tensor_count(IntPtr model, UIntPtr layer);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_name(IntPtr model, UIntPtr layer, byte[] output, UIntPtr capacity);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_description(IntPtr model, UIntPtr layer, byte[] output, UIntPtr capacity);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_parameter_name(IntPtr model, UIntPtr layer, UIntPtr parameter, byte[] output, UIntPtr capacity);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr nn_get_layer_gradient_name(IntPtr model, UIntPtr layer, UIntPtr gradient, byte[] output, UIntPtr capacity);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_get_layer_parameter_data(IntPtr model, UIntPtr layer, UIntPtr parameter, out UIntPtr count, [Out] UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_get_layer_gradient_data(IntPtr model, UIntPtr layer, UIntPtr parameter, out UIntPtr count, [Out] UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_get_layer_parameter_stats(IntPtr model, UIntPtr layer, UIntPtr parameter, out float min, out float max, out float mean, out float stddev);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_get_layer_gradient_stats(IntPtr model, UIntPtr layer, UIntPtr gradient, out float min, out float max, out float mean, out float stddev);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_get_layer_input_data(IntPtr model, UIntPtr layer, out UIntPtr count, [Out] UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_get_layer_output_data(IntPtr model, UIntPtr layer, out UIntPtr count, [Out] UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_get_layer_input_stats(IntPtr model, UIntPtr layer, out float min, out float max, out float mean, out float stddev);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_get_layer_output_stats(IntPtr model, UIntPtr layer, out float min, out float max, out float mean, out float stddev);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool nn_save_model(IntPtr model, [MarshalAs(UnmanagedType.LPStr)] string path);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_load_model([MarshalAs(UnmanagedType.LPStr)] string path);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr nn_get_parameter_count(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]

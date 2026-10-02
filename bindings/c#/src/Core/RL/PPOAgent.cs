@@ -7,7 +7,7 @@ using NNW.Interop;
 namespace NNW.Core.RL
 {
     public sealed record PPOUpdate(float PolicyLoss, float ValueLoss, float Entropy,
-        ulong Epoch, ulong Step, float[] ActorParameters, float[] CriticParameters);
+        ulong Epoch, ulong Step, ModelState Actor, ModelState Critic);
 
     public sealed class PPOAgent : IDisposable
     {
@@ -112,7 +112,7 @@ namespace NNW.Core.RL
 
             _nativeCallback = (policy, value, entropy, epoch, step, actor, critic, _) =>
             {
-                try { callback(new PPOUpdate(policy, value, entropy, epoch.ToUInt64(), step.ToUInt64(), ExportParameters(actor), ExportParameters(critic))); }
+                try { callback(new PPOUpdate(policy, value, entropy, epoch.ToUInt64(), step.ToUInt64(), _actor.Inspect(), _critic.Inspect())); }
                 catch (Exception ex) { _callbackErrors.Add(ex); }
             };
             RLInterop.rl_ppo_clear_last_error();
@@ -159,15 +159,6 @@ namespace NNW.Core.RL
                 _callbackErrors.Clear(); 
                 throw new InvalidOperationException("PPO update callback failed", ex); 
             }
-        }
-
-        private static float[] ExportParameters(IntPtr model)
-        {
-            int count = checked((int)NNInterop.nn_get_parameter_count(model).ToUInt64());
-            var data = new float[count];
-            if (!NNInterop.nn_export_parameters(model, data, new UIntPtr((uint)count))) 
-                throw new InvalidOperationException("Could not inspect PPO model parameters");
-            return data;
         }
 
         private static void ValidateLength(float[] values, int expected, string name)

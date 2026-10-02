@@ -15,7 +15,26 @@ export interface EmscriptenModuleLike {
   _nn_add_dense: (model: number, units: number, activation: number) => void;
   _nn_get_input_dim: (model: number) => number;
   _nn_get_output_dim: (model: number) => number;
+  _nn_get_last_error: () => number;
+  _nn_clear_last_error: () => void;
   _nn_get_parameter_count: (model: number) => number;
+  _nn_get_layer_count: (model: number) => number;
+  _nn_get_layer_parameter_count: (model: number, layer: number) => number;
+  _nn_get_layer_tensor_count: (model: number, layer: number) => number;
+  _nn_get_layer_name: (model: number, layer: number, output: number, capacity: number) => number;
+  _nn_get_layer_description: (model: number, layer: number, output: number, capacity: number) => number;
+  _nn_get_layer_parameter_name: (model: number, layer: number, parameter: number, output: number, capacity: number) => number;
+  _nn_get_layer_gradient_name: (model: number, layer: number, gradient: number, output: number, capacity: number) => number;
+  _nn_get_layer_parameter_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
+  _nn_get_layer_gradient_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
+  _nn_get_layer_parameter_stats: (model: number, layer: number, parameter: number, output: number) => number;
+  _nn_get_layer_gradient_stats: (model: number, layer: number, gradient: number, output: number) => number;
+  _nn_get_layer_input_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
+  _nn_get_layer_output_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
+  _nn_get_layer_input_stats: (model: number, layer: number, output: number) => number;
+  _nn_get_layer_output_stats: (model: number, layer: number, output: number) => number;
+  _nn_save_model: (model: number, path: number) => number;
+  _nn_load_model: (path: number) => number;
   _nn_export_parameters: (model: number, out: number, count: number) => number;
   _nn_import_parameters: (model: number, data: number, count: number) => number;
   _nn_reset_parameters: (model: number) => void;
@@ -27,8 +46,6 @@ export interface EmscriptenModuleLike {
   ) => number;
   _nn_free_trainer: (trainer: number) => void;
   _nn_trainer_set_callback: (trainer: number, callback: number, userData: number) => void;
-  _nn_get_last_error: () => number;
-  _nn_clear_last_error: () => void;
   _nn_train_fit: (
     trainer: number,
     x: number,
@@ -175,6 +192,14 @@ export class WasmMemory {
 
   writeFloat32(ptr: number, byteOffset: number, value: number): void {
     new DataView(this.mod.HEAPU8.buffer).setFloat32(ptr + byteOffset, value, true);
+  }
+
+  allocCString(value: string): number {
+    const encoded = new TextEncoder().encode(value);
+    const ptr = this.mod._malloc(encoded.length + 1);
+    this.mod.HEAPU8.set(encoded, ptr);
+    this.mod.HEAPU8[ptr + encoded.length] = 0;
+    return ptr;
   }
 
   /** Allocates an uninitialized Float32 output buffer of `length` elements. */

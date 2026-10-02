@@ -3,7 +3,7 @@ using NNW.Interop;
 
 namespace NNW.Core.NN
 {
-    public sealed record TrainingUpdate(float Loss, ulong Epoch, ulong Step, float[] Parameters);
+    public sealed record TrainingUpdate(float Loss, ulong Epoch, ulong Step, ModelState State);
 
     public sealed class Trainer : IDisposable
     {
@@ -80,7 +80,7 @@ namespace NNW.Core.NN
             {
                 _callback = (loss, epoch, step, model, _) =>
                 {
-                    try { callback(new TrainingUpdate(loss, epoch.ToUInt64(), step.ToUInt64(), _model.ExportParameters())); }
+                    try { callback(new TrainingUpdate(loss, epoch.ToUInt64(), step.ToUInt64(), _model.Inspect())); }
                     catch (Exception ex) { _callbackError = ex; }
                 };
                 NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), _callback, IntPtr.Zero);

@@ -323,11 +323,11 @@ class Sequential:
         layers: list[LayerState] = []
         for layer_index in range(_ffi.lib.nn_get_layer_count(self._handle)):
             parameters: list[ParameterState] = []
-            scalar_count = _ffi.lib.nn_get_layer_parameter_count(self._handle, layer_index)
+            tensor_count = _ffi.lib.nn_get_layer_tensor_count(self._handle, layer_index)
             layer_name = _name(_ffi.lib.nn_get_layer_name, self._handle, layer_index)
             description = _name(_ffi.lib.nn_get_layer_description,
                                 self._handle, layer_index)
-            for parameter_index in range(scalar_count):
+            for parameter_index in range(tensor_count):
                 parameter_name = _name(_ffi.lib.nn_get_layer_parameter_name,
                                        self._handle, layer_index, parameter_index)
                 count = ctypes.c_size_t()

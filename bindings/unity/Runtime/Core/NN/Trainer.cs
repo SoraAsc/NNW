@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using AOT;
 using NNW.Interop;
 
 namespace NNW.Core.NN
@@ -8,9 +10,14 @@ namespace NNW.Core.NN
         public float Loss { get; private set; }
         public ulong Epoch { get; private set; }
         public ulong Step { get; private set; }
-        public float[] Parameters { get; private set; }
-        public TrainingUpdate(float loss, ulong epoch, ulong step, float[] parameters)
-        { Loss = loss; Epoch = epoch; Step = step; Parameters = parameters; }
+        public ModelState State { get; private set; }
+        public TrainingUpdate(float loss, ulong epoch, ulong step, ModelState state)
+        { 
+            Loss = loss; 
+            Epoch = epoch; 
+            Step = step; 
+            State = state; 
+        }
     }
 
     public sealed class Trainer : IDisposable
@@ -19,7 +26,14 @@ namespace NNW.Core.NN
         private readonly Model _model;
         private bool _modelRef;
         private bool _disposed;
-        private NNTrainCallback _callback;
+        private sealed class CallbackContext
+        {
+            public Trainer Owner;
+            public Action<TrainingUpdate> Callback;
+        }
+
+        private static readonly NNTrainCallback NativeCallback = OnNativeUpdate;
+        private GCHandle _callbackContext;
         private Exception _callbackError;
 
         private Trainer(NativeTrainerHandle handle, Model model)
@@ -79,26 +93,16 @@ namespace NNW.Core.NN
         {
             _callbackError = null;
             NNInterop.ClearError();
-#if UNITY_WEBGL && !UNITY_EDITOR
-            if (callback != null) throw new NotSupportedException("Training callbacks are not available in Unity WebGL yet");
-#endif
             if (callback == null)
             {
-                _callback = null;
-#if !UNITY_WEBGL || UNITY_EDITOR
                 NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), null, IntPtr.Zero);
-#endif
             }
             else
             {
-                _callback = (loss, epoch, step, model, _) =>
-                {
-                    try { callback(new TrainingUpdate(loss, epoch.ToUInt64(), step.ToUInt64(), _model.ExportParameters())); }
-                    catch (Exception ex) { _callbackError = ex; }
-                };
-#if !UNITY_WEBGL || UNITY_EDITOR
-                NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), _callback, IntPtr.Zero);
-#endif
+                var context = new CallbackContext { Owner = this, Callback = callback };
+                _callbackContext = GCHandle.Alloc(context);
+                NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), NativeCallback,
+                    GCHandle.ToIntPtr(_callbackContext));
             }
             bool added = false;
             _handle.DangerousAddRef(ref added);
@@ -116,7 +120,26 @@ namespace NNW.Core.NN
             }
             finally
             {
+                NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), null, IntPtr.Zero);
+                if (_callbackContext.IsAllocated) _callbackContext.Free();
                 if (added) _handle.DangerousRelease();
+            }
+        }
+
+        [MonoPInvokeCallback(typeof(NNTrainCallback))]
+        private static void OnNativeUpdate(float loss, UIntPtr epoch, UIntPtr step,
+            IntPtr model, IntPtr userData)
+        {
+            if (userData == IntPtr.Zero) return;
+            var context = (CallbackContext)GCHandle.FromIntPtr(userData).Target;
+            try
+            {
+                context.Callback(new TrainingUpdate(loss, epoch.ToUInt64(), step.ToUInt64(),
+                    context.Owner._model.Inspect()));
+            }
+            catch (Exception ex)
+            {
+                context.Owner._callbackError = ex;
             }
         }
 
@@ -131,7 +154,7 @@ namespace NNW.Core.NN
             _disposed = true;
             _handle?.Dispose();
             _handle = null;
-            _callback = null;
+            if (_callbackContext.IsAllocated) _callbackContext.Free();
             if (_modelRef) { _model.NativeHandle.DangerousRelease(); _modelRef = false; }
             GC.SuppressFinalize(this);
         }

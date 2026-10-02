@@ -81,7 +81,8 @@ changing them cannot mutate the model.
 
 ## Saving and restoring parameters
 
-The current persistence API exports parameters, not the architecture:
+Parameters can also be copied independently when the receiving model already
+has the same architecture:
 
 ```python
 parameters = model.export_parameters()
