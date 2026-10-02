@@ -18,6 +18,8 @@ extern "C" {
   // and are valid for the duration of the callback.
   typedef void (*RL_PPOUpdateCallback)(float policy_loss, float value_loss,
                                        float entropy, size_t epoch, size_t step,
+                                       NN_Model* actor_model,
+                                       NN_Model* critic_model,
                                        void* user_data);
 
   typedef enum {

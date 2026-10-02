@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from . import _ffi, enums
-from .core import NNError, Sequential, _ptr
+from .core import ModelState, NNError, Sequential, _ptr
 
 
 class PolicyType(IntEnum):
@@ -49,6 +49,8 @@ class PPOUpdate:
     entropy: float
     epoch: int
     step: int
+    actor_state: ModelState
+    critic_state: ModelState
 
 
 def _positive_int(value: int, name: str) -> int:
@@ -395,10 +397,12 @@ class PPOAgent:
             return
         self._callback_errors.clear()
 
-        def dispatch(policy_loss, value_loss, entropy, epoch, step, _user_data):
+        def dispatch(policy_loss, value_loss, entropy, epoch, step,
+                     actor_handle, critic_handle, _user_data):
             try:
                 callback(PPOUpdate(float(policy_loss), float(value_loss), float(entropy),
-                                   int(epoch), int(step)))
+                                   int(epoch), int(step),
+                                   self.actor.inspect(), self.critic.inspect()))
             except BaseException as exc:
                 self._callback_errors.append(exc)
 

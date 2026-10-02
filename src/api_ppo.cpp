@@ -169,7 +169,8 @@ RL_PPOAgent* rl_ppo_create_agent(
   agent->impl->on_update([agent](const PPOUpdate& update) {
     if (agent->callback) {
       agent->callback(update.policy_loss, update.value_loss, update.entropy,
-                      update.epoch, update.step, agent->callback_user_data);
+                      update.epoch, update.step, agent->actor_model,
+                      agent->critic_model, agent->callback_user_data);
     }
   });
 

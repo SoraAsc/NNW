@@ -136,7 +136,14 @@ From the repository root:
 just python-test
 PYTHONPATH=bindings/python python3 bindings/python/and_example.py
 PYTHONPATH=bindings/python python3 bindings/python/xor_example.py
+PYTHONPATH=bindings/python python3 bindings/python/q_learning_example.py
+PYTHONPATH=bindings/python python3 bindings/python/ppo_example.py
 ```
+
+The Q-learning example reports episode telemetry and evaluates the learned
+policy with training disabled. The PPO example collects discrete-action
+rollouts and reports per-minibatch metrics plus actor/critic inspection
+snapshots from its update callback.
 
 The AND example demonstrates the minimal API. The XOR example demonstrates
 the detailed API, callbacks, inspection, and parameter restoration.

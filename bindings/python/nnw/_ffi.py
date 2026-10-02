@@ -168,7 +168,8 @@ lib.rl_ppo_clear_last_error.argtypes = []
 lib.rl_ppo_clear_last_error.restype = None
 PPOUpdateCallback = ctypes.CFUNCTYPE(None, ctypes.c_float, ctypes.c_float,
                                      ctypes.c_float, ctypes.c_size_t,
-                                     ctypes.c_size_t, ctypes.c_void_p)
+                                     ctypes.c_size_t, ctypes.c_void_p,
+                                     ctypes.c_void_p, ctypes.c_void_p)
 lib.rl_ppo_create_agent.argtypes = [
     ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
     ctypes.POINTER(ctypes.c_size_t), ctypes.c_size_t,
