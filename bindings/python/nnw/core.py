@@ -235,24 +235,35 @@ class Sequential:
         if y.shape[0] != x.shape[0] or y.shape[1] != output_dim:
             raise ValueError("targets shape does not match the model output")
         history = History()
+        callback_errors: list[BaseException] = []
         if callback is not None:
             if not callable(callback):
                 raise TypeError("callback must be callable")
             def on_update(loss: float, epoch: int, step: int, _: object) -> None:
-                value = float(loss)
-                history.losses.append(value)
-                callback(TrainingUpdate(
-                    loss=value,
-                    epoch=int(epoch),
-                    step=int(step),
-                    state=self.inspect(),
-                ))
+                try:
+                    value = float(loss)
+                    history.losses.append(value)
+                    callback(TrainingUpdate(
+                        loss=value,
+                        epoch=int(epoch),
+                        step=int(step),
+                        state=self.inspect(),
+                    ))
+                except BaseException as exc:
+                    callback_errors.append(exc)
             self._callback = _ffi.NN_TrainCallback(on_update)
             _ffi.lib.nn_trainer_set_callback(self._trainer, self._callback, None)
         else:
             self._callback = None
+        _ffi.lib.nn_clear_last_error()
         loss = _ffi.lib.nn_train_fit(self._trainer, _ptr(x), x.shape[0], x.shape[1],
                                      _ptr(y), y.shape[1])
+        if callback_errors:
+            error = callback_errors.pop(0)
+            callback_errors.clear()
+            raise error
+        if _ffi.lib.nn_get_last_error():
+            raise _error("Could not train model")
         if not history.losses:
             history.losses.append(float(loss))
         return history
@@ -265,8 +276,11 @@ class Sequential:
         if output_dim == 0:
             raise RuntimeError("Add at least one layer before predict()")
         output = np.empty((x.shape[0], output_dim), dtype=np.float32)
+        _ffi.lib.nn_clear_last_error()
         _ffi.lib.nn_predict(self._handle, _ptr(x), x.shape[0], x.shape[1],
                             _ptr(output), output_dim)
+        if _ffi.lib.nn_get_last_error():
+            raise _error("Could not predict")
         return output
 
     def export_parameters(self) -> np.ndarray:

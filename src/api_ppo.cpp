@@ -8,7 +8,19 @@
 #include "rl/policy_gradient/ppo/ppo_agent.h"
 
 #include <memory>
+#include <exception>
+#include <string>
 #include <vector>
+
+namespace {
+thread_local std::string g_ppo_last_error;
+void set_ppo_error(const char* message) {
+  g_ppo_last_error = message ? message : "Unknown PPO error";
+}
+}
+
+const char* rl_ppo_get_last_error(void) { return g_ppo_last_error.c_str(); }
+void rl_ppo_clear_last_error(void) { g_ppo_last_error.clear(); }
 
 struct RL_PPOAgent {
   NN_Model* actor_model = nullptr;
@@ -17,6 +29,8 @@ struct RL_PPOAgent {
   std::unique_ptr<Optimizer> actor_optimizer;
   std::unique_ptr<Optimizer> critic_optimizer;
   std::unique_ptr<PPOAgent> impl;
+  RL_PPOUpdateCallback callback = nullptr;
+  void* callback_user_data = nullptr;
 
   size_t state_dim = 0;
   size_t actor_output_dim = 0;
@@ -62,10 +76,17 @@ RL_PPOAgent* rl_ppo_create_agent(
     float max_grad_norm,
     size_t epochs,
     size_t minibatch_size) {
-  if (!actor_model || !critic_model) return nullptr;
+  rl_ppo_clear_last_error();
+  if (!actor_model || !critic_model) {
+    set_ppo_error("PPO actor and critic models are required");
+    return nullptr;
+  }
   
 
-  if (num_envs == 0 || rollout_steps == 0 || epochs == 0 || minibatch_size == 0) return nullptr;
+  if (num_envs == 0 || rollout_steps == 0 || epochs == 0 || minibatch_size == 0) {
+    set_ppo_error("PPO environment, rollout, epoch, and minibatch sizes must be positive");
+    return nullptr;
+  }
 
   auto* agent = new RL_PPOAgent();
   agent->actor_model = actor_model;
@@ -122,6 +143,7 @@ RL_PPOAgent* rl_ppo_create_agent(
   std::vector<size_t> state_shape{agent->state_dim};
   std::vector<size_t> action_shape{agent->action_dim};
 
+  try {
   agent->impl = std::make_unique<PPOAgent>(
       *agent->policy,
       *agent->actor_optimizer,
@@ -138,6 +160,18 @@ RL_PPOAgent* rl_ppo_create_agent(
       max_grad_norm,
       epochs,
       minibatch_size);
+  } catch (const std::exception& e) {
+    set_ppo_error(e.what());
+    delete agent;
+    return nullptr;
+  }
+
+  agent->impl->on_update([agent](const PPOUpdate& update) {
+    if (agent->callback) {
+      agent->callback(update.policy_loss, update.value_loss, update.entropy,
+                      update.epoch, update.step, agent->callback_user_data);
+    }
+  });
 
   return agent;
 }
@@ -154,6 +188,14 @@ int rl_ppo_get_training(const RL_PPOAgent* agent) {
   return agent && agent->impl && agent->impl->is_training() ? 1 : 0;
 }
 
+void rl_ppo_set_update_callback(RL_PPOAgent* agent,
+                                RL_PPOUpdateCallback callback,
+                                void* user_data) {
+  if (!agent) return;
+  agent->callback = callback;
+  agent->callback_user_data = user_data;
+}
+
 void rl_ppo_collect_step(
     RL_PPOAgent* agent,
     const float* states,
@@ -161,9 +203,14 @@ void rl_ppo_collect_step(
     float* out_actions,
     float* out_log_probs,
     float* out_values) {
-  if (!agent || !states || batch_size == 0) return;
+  rl_ppo_clear_last_error();
+  if (!agent || !states || batch_size == 0) {
+    set_ppo_error("PPO agent, states, and positive batch size are required");
+    return;
+  }
   
 
+  try {
   Tensor states_t = make_state_tensor(states, batch_size, agent->state_dim);
   StepOutput out = agent->impl->collect_step(states_t);
 
@@ -180,6 +227,9 @@ void rl_ppo_collect_step(
 
   if (out_values)
     for (size_t i = 0; i < batch_size; ++i) out_values[i] = val_ptr[i];
+  } catch (const std::exception& e) {
+    set_ppo_error(e.what());
+  }
 }
 
 void rl_ppo_store_transition(
@@ -191,10 +241,13 @@ void rl_ppo_store_transition(
     const float* rewards,
     const float* terminals,
     const float* values) {
+  rl_ppo_clear_last_error();
   if (!agent || !states || !actions || !log_probs || !rewards || !terminals || !values || batch_size == 0) {
+    set_ppo_error("PPO transition buffers and positive batch size are required");
     return;
   }
 
+  try {
   Tensor states_t = make_state_tensor(states, batch_size, agent->state_dim);
   Tensor actions_t = make_matrix_tensor(actions, batch_size, agent->action_dim);
   Tensor log_probs_t = make_vector_tensor(log_probs, batch_size);
@@ -203,13 +256,24 @@ void rl_ppo_store_transition(
   Tensor values_t = make_vector_tensor(values, batch_size);
 
   agent->impl->store_transition(states_t, actions_t, log_probs_t, rewards_t, terminals_t, values_t);
+  } catch (const std::exception& e) {
+    set_ppo_error(e.what());
+  }
 }
 
 void rl_ppo_train(RL_PPOAgent* agent, const float* next_value, size_t batch_size, const float* next_terminal) 
 {
-  if (!agent || !next_value || !next_terminal || batch_size == 0) return;
+  rl_ppo_clear_last_error();
+  if (!agent || !next_value || !next_terminal || batch_size == 0) {
+    set_ppo_error("PPO agent, bootstrap buffers, and positive batch size are required");
+    return;
+  }
+  try {
   
   Tensor next_value_t = make_vector_tensor(next_value, batch_size);
   Tensor next_terminal_t = make_vector_tensor(next_terminal, batch_size);
   agent->impl->train(next_value_t, next_terminal_t);
+  } catch (const std::exception& e) {
+    set_ppo_error(e.what());
+  }
 }

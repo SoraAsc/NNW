@@ -11,6 +11,14 @@ extern "C" {
 #endif
 
   typedef struct RL_PPOAgent RL_PPOAgent;
+  API const char* rl_ppo_get_last_error(void);
+  API void rl_ppo_clear_last_error(void);
+
+  // Called after each PPO minibatch update. Metrics are delivered synchronously
+  // and are valid for the duration of the callback.
+  typedef void (*RL_PPOUpdateCallback)(float policy_loss, float value_loss,
+                                       float entropy, size_t epoch, size_t step,
+                                       void* user_data);
 
   typedef enum {
     RL_ACTION_DISCRETE = 0,
@@ -41,6 +49,9 @@ extern "C" {
   API void rl_ppo_free_agent(RL_PPOAgent* agent);
   API void rl_ppo_set_training(RL_PPOAgent* agent, int training);
   API int rl_ppo_get_training(const RL_PPOAgent* agent);
+  API void rl_ppo_set_update_callback(RL_PPOAgent* agent,
+                                      RL_PPOUpdateCallback callback,
+                                      void* user_data);
 
   API void rl_ppo_collect_step(
     RL_PPOAgent* agent,

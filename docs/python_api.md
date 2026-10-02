@@ -102,6 +102,32 @@ predictions = restored.predict(inputs)
 restored.close()
 ```
 
+## Reinforcement learning
+
+Python exposes the native tabular Q-learning agent and PPO agent. Q-learning
+telemetry is available as an immutable snapshot through `agent.telemetry`;
+epsilon decay can be configured per step or episode.
+
+```python
+with nnw.QLearningAgent(16, 4, learning_rate=0.1) as agent:
+    agent.set_epsilon_decay(1.0, 0.02, 0.0002, nnw.EpsilonDecay.EXPONENTIAL)
+    action = agent.choose_action(state=0)
+    agent.update(0, action, reward=1.0, next_state=1, done=True)
+    print(agent.telemetry.average_reward)
+```
+
+PPO accepts compiled actor and critic models. Call `collect_step`, interact with
+the environment, store the transitions, then call `train` after collecting the
+configured rollout. Its update callback currently reports loss and entropy
+metrics; model-state snapshots are not yet exposed by the C ABI callback.
+
+```python
+with nnw.PPOAgent(actor, critic, action_space=nnw.ActionSpace.DISCRETE,
+                  num_envs=1, rollout_steps=128, minibatch_size=32) as agent:
+    agent.set_update_callback(lambda update: print(update.policy_loss))
+    actions, log_probs, values = agent.collect_step(states)
+```
+
 ## Tests and examples
 
 From the repository root:
