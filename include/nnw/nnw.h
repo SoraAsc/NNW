@@ -3,6 +3,7 @@
 #include "nn/layers/dense_layer.h"
 #include "nn/loss/loss.h"
 #include "nn/model.h"
+#include "nn/model_serialization.h"
 #include "nn/training/optimizer/optimizer.h"
 #include "nn/training/trainer.h"
 
@@ -118,6 +119,18 @@ public:
 
   ModelInfo inspect() const { return m_model.inspect(); }
   ModelState inspect_state() { return m_model.inspect_state(); }
+
+  void save(const std::string& path) const { nnw::serialization::save(m_model, m_input_dim, path); }
+
+  static Model load(const std::string& path) {
+    size_t input_dim = 0;
+    std::unique_ptr<::Model> native = nnw::serialization::load(path, input_dim);
+    Model result(input_dim);
+    result.m_model = std::move(*native);
+    result.m_output_dim = result.m_model.layers().empty() ? 0 :
+        dynamic_cast<const ::DenseLayer*>(result.m_model.layers().back().get())->output_features();
+    return result;
+  }
 
   size_t input_dim() const { return m_input_dim; }
   size_t output_dim() const { return m_output_dim; }

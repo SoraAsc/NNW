@@ -2,6 +2,7 @@
 #include "test_helpers.h"
 
 #include <cmath>
+#include <filesystem>
 #include <stdexcept>
 
 int main() {
@@ -42,6 +43,22 @@ int main() {
 
   const nnw::ModelInfo info = model.inspect();
   failures += !(info.layers.size() == 2 && info.total_parameters > 0);
+
+  const std::filesystem::path checkpoint =
+      std::filesystem::temp_directory_path() / "nnw_cpp_api_model_test.nnw";
+  try {
+    const nnw::Tensor before_save = model.predict(inputs);
+    model.save(checkpoint.string());
+    nnw::Model restored = nnw::Model::load(checkpoint.string());
+    const nnw::Tensor after_load = restored.predict(inputs);
+    failures += !(after_load.shape() == before_save.shape());
+    for (size_t i = 0; i < before_save.numel(); ++i)
+      failures += !(std::abs(before_save.data()[i] - after_load.data()[i]) < 1e-6f);
+  } catch (...) {
+    ++failures;
+  }
+  std::error_code remove_error;
+  std::filesystem::remove(checkpoint, remove_error);
 
   bool bad_shape_threw = false;
   try {
