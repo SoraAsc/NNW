@@ -52,6 +52,7 @@ export class PPOAgent {
    */
   private readonly actionDim: number;
   private updateCallbackPtr = 0;
+  private callbackErrors: unknown[] = [];
 
   /** @internal use `createPPOAgent` on the NNW instance instead of calling this directly */
   constructor(
@@ -113,7 +114,7 @@ export class PPOAgent {
     }
 
     if (!this.handle) {
-      throw new Error("Failed to create PPO agent (check actor/critic dimensions and config)");
+      throw this.nativeError("Could not create PPO agent");
     }
   }
 
@@ -138,9 +139,11 @@ export class PPOAgent {
       const outValues = memory.allocOutput(batchSize);
 
       try {
+        raw._rl_ppo_clear_last_error();
         this.wasm.call(() =>
           raw._rl_ppo_collect_step(this.handle, statesPtr, batchSize, outActions, outLogProbs, outValues),
         );
+        this.throwIfNativeError("Could not collect PPO step");
         return {
           actions: memory.readArray(outActions, batchSize * this.actionDim),
           logProbs: memory.readArray(outLogProbs, batchSize),
@@ -160,12 +163,17 @@ export class PPOAgent {
    */
   get training(): boolean {
     this.assertAlive();
-    return this.wasm.raw._rl_ppo_get_training(this.handle) !== 0;
+    this.wasm.raw._rl_ppo_clear_last_error();
+    const enabled = this.wasm.raw._rl_ppo_get_training(this.handle) !== 0;
+    this.throwIfNativeError("Could not read PPO training mode");
+    return enabled;
   }
 
   set training(enabled: boolean) {
     this.assertAlive();
+    this.wasm.raw._rl_ppo_clear_last_error();
     this.wasm.raw._rl_ppo_set_training(this.handle, enabled ? 1 : 0);
+    this.throwIfNativeError("Could not set PPO training mode");
   }
 
   /** Receives metrics and copied actor/critic model snapshots per minibatch. */
@@ -179,8 +187,11 @@ export class PPOAgent {
     critic: ModelState;
   }) => void) | undefined): void {
     this.assertAlive();
+    this.callbackErrors = [];
     if (this.updateCallbackPtr) {
+      this.wasm.raw._rl_ppo_clear_last_error();
       this.wasm.raw._rl_ppo_set_update_callback(this.handle, 0, 0);
+      this.throwIfNativeError("Could not clear PPO callback");
       this.wasm.raw.removeFunction?.(this.updateCallbackPtr);
       this.updateCallbackPtr = 0;
     }
@@ -189,13 +200,19 @@ export class PPOAgent {
     if (!addFunction) throw new Error("This WebAssembly build does not support callbacks");
     this.updateCallbackPtr = addFunction((...args: number[]) => {
       const [policyLoss, valueLoss, entropy, epoch, step] = args;
-      callback({
-        policyLoss, valueLoss, entropy, epoch, step,
-        actor: this.actor.inspect(),
-        critic: this.critic.inspect(),
-      });
+      try {
+        callback({
+          policyLoss, valueLoss, entropy, epoch, step,
+          actor: this.actor.inspect(),
+          critic: this.critic.inspect(),
+        });
+      } catch (error) {
+        this.callbackErrors.push(error);
+      }
     }, "vfffiiiii");
+    this.wasm.raw._rl_ppo_clear_last_error();
     this.wasm.raw._rl_ppo_set_update_callback(this.handle, this.updateCallbackPtr, 0);
+    this.throwIfNativeError("Could not set PPO callback");
   }
 
   /** Stores one rollout step's transitions in the agent's buffer. */
@@ -216,6 +233,7 @@ export class PPOAgent {
     memory.withArrays(
       [states, actions, logProbs, rewards, terminals, values],
       ([statesPtr, actionsPtr, logProbsPtr, rewardsPtr, terminalsPtr, valuesPtr]) => {
+        raw._rl_ppo_clear_last_error();
         this.wasm.call(() =>
           raw._rl_ppo_store_transition(
             this.handle,
@@ -228,6 +246,7 @@ export class PPOAgent {
             valuesPtr,
           ),
         );
+        this.throwIfNativeError("Could not store PPO transition");
       },
     );
   }
@@ -243,15 +262,16 @@ export class PPOAgent {
     this.assertArrayLength(nextValue, this.numEnvs, "train.nextValue");
     this.assertArrayLength(nextTerminal, this.numEnvs, "train.nextTerminal");
     const { memory, raw } = this.wasm;
+    raw._rl_ppo_clear_last_error();
 
     memory.withArrays([nextValue, nextTerminal], ([nextValuePtr, nextTerminalPtr]) => {
       this.wasm.call(() => raw._rl_ppo_train(this.handle, nextValuePtr, nextValue.length, nextTerminalPtr));
     });
-    const errorPtr = raw._rl_ppo_get_last_error();
-    if (errorPtr !== 0) {
-      const message = memory.readCString(errorPtr);
-      raw._rl_ppo_clear_last_error();
-      throw new Error(`Could not train PPO agent: ${message}`);
+    this.throwIfNativeError("Could not train PPO agent");
+    if (this.callbackErrors.length > 0) {
+      const [error] = this.callbackErrors;
+      this.callbackErrors = [];
+      throw error;
     }
   }
 
@@ -259,6 +279,7 @@ export class PPOAgent {
   dispose(): void {
     if (this.disposed) return;
     if (this.updateCallbackPtr) {
+      this.wasm.raw._rl_ppo_clear_last_error();
       this.wasm.raw._rl_ppo_set_update_callback(this.handle, 0, 0);
       this.wasm.raw.removeFunction?.(this.updateCallbackPtr);
       this.updateCallbackPtr = 0;
@@ -269,6 +290,17 @@ export class PPOAgent {
 
   private assertAlive(): void {
     if (this.disposed) throw new Error("PPOAgent used after dispose()");
+  }
+
+  private throwIfNativeError(operation: string): void {
+    if (this.wasm.raw._rl_ppo_get_last_error() !== 0)
+      throw this.nativeError(operation);
+  }
+
+  private nativeError(operation: string): Error {
+    const message = this.wasm.memory.readCString(this.wasm.raw._rl_ppo_get_last_error());
+    this.wasm.raw._rl_ppo_clear_last_error();
+    return new Error(`${operation}: ${message || "unknown native error"}`);
   }
 
   private assertBatchSize(batchSize: number): void {

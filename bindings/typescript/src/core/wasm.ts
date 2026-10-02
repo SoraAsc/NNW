@@ -93,15 +93,18 @@ export interface EmscriptenModuleLike {
   _rl_ppo_train: (agent: number, nextValue: number, batchSize: number, nextTerminal: number) => void;
 
   _rl_create_agent: (states: number, actions: number, learningRate: number, discountFactor: number) => number;
-  _rl_get_last_error: () => number;
-  _rl_clear_last_error: () => void;
-  _rl_free_agent: (agent: number) => void;
-  _rl_get_agent_qtable: (agent: number) => number;
+  _rl_create_qtable: (states: number, actions: number) => number;
   _rl_free_qtable: (table: number) => void;
   _rl_get_qtable: (table: number, state: number, action: number) => number;
   _rl_set_qtable: (table: number, state: number, action: number, value: number) => void;
   _rl_get_qtable_states: (table: number) => number;
   _rl_get_qtable_actions: (table: number) => number;
+  _rl_qtable_save: (table: number, path: number) => number;
+  _rl_qtable_load: (path: number) => number;
+  _rl_get_last_error: () => number;
+  _rl_clear_last_error: () => void;
+  _rl_free_agent: (agent: number) => void;
+  _rl_get_agent_qtable: (agent: number) => number;
   _rl_reset_agent_epsilon: (agent: number) => void;
   _rl_notify_agent_episode_end: (agent: number) => void;
   _rl_choose_agent_action: (agent: number, state: number) => number;

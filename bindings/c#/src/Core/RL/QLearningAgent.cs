@@ -219,6 +219,18 @@ namespace NNW.Core.RL
             RLInterop.ThrowIfError("Could not reset epsilon");
         }
 
+        public void Reset()
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(QLearningAgent));
+            IntPtr agent = _handle.DangerousGetHandle();
+            RLInterop.ClearError();
+            RLInterop.rl_clear_agent_qtable(agent);
+            RLInterop.ThrowIfError("Could not clear Q-table");
+            RLInterop.ClearError();
+            RLInterop.rl_reset_agent_epsilon(agent);
+            RLInterop.ThrowIfError("Could not reset epsilon");
+        }
+
         public void SetTraining(bool training)
         {
             if (_disposed) throw new ObjectDisposedException("QLearningAgent");
@@ -352,11 +364,12 @@ namespace NNW.Core.RL
                 throw new InvalidOperationException("Failed to load QLearningAgent from path.");
             }
 
-            IntPtr qptr = RLInterop.rl_get_agent_qtable(ptr);
-            UIntPtr s = RLInterop.rl_get_qtable_states(qptr);
-            UIntPtr a = RLInterop.rl_get_qtable_actions(qptr);
+            UIntPtr states = RLInterop.rl_get_agent_states(ptr);
+            UIntPtr actions = RLInterop.rl_get_agent_actions(ptr);
+            RLInterop.ThrowIfError("Could not read loaded agent dimensions");
 
-            var result = new QLearningAgent(new NativeQLearningAgentHandle(ptr), (uint)s.ToUInt64(), (uint)a.ToUInt64(), false);
+            var result = new QLearningAgent(new NativeQLearningAgentHandle(ptr),
+                checked((uint)states.ToUInt64()), checked((uint)actions.ToUInt64()), false);
             if (RLInterop.rl_get_agent_epsilon_decay(ptr, out var decay)) result._decayPerStep = decay.per_step != 0;
             return result;
         }

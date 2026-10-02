@@ -26,6 +26,9 @@ namespace NNW.Core.RL
 
         public QTable(uint numStates, uint numActions)
         {
+            if (numStates == 0) throw new ArgumentOutOfRangeException(nameof(numStates));
+            if (numActions == 0) throw new ArgumentOutOfRangeException(nameof(numActions));
+            RLInterop.ClearError();
             NumStates = numStates;
             NumActions = numActions;
             IntPtr ptr = RLInterop.rl_create_qtable(new UIntPtr(numStates), new UIntPtr(numActions));
@@ -40,6 +43,7 @@ namespace NNW.Core.RL
         public float Get(uint state, uint action)
         {
             if (_disposed) throw new ObjectDisposedException("QTable");
+            ValidateIndex(state, action);
             RLInterop.ClearError();
             float value = RLInterop.rl_get_qtable(_handle.DangerousGetHandle(), new UIntPtr(state), new UIntPtr(action));
             RLInterop.ThrowIfError("Could not read Q-table");
@@ -49,6 +53,9 @@ namespace NNW.Core.RL
         public void Set(uint state, uint action, float value)
         {
             if (_disposed) throw new ObjectDisposedException("QTable");
+            ValidateIndex(state, action);
+            if (float.IsNaN(value) || float.IsInfinity(value))
+                throw new ArgumentOutOfRangeException(nameof(value), "Q-value must be finite");
             RLInterop.ClearError();
             RLInterop.rl_set_qtable(_handle.DangerousGetHandle(), new UIntPtr(state), new UIntPtr(action), value);
             RLInterop.ThrowIfError("Could not update Q-table");
@@ -67,13 +74,33 @@ namespace NNW.Core.RL
 
         public static QTable Load(string path)
         {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A checkpoint path is required", nameof(path));
             RLInterop.ClearError();
             IntPtr ptr = RLInterop.rl_qtable_load(path);
-            if (ptr == IntPtr.Zero) throw new InvalidOperationException("Failed to load QTable from path.");
+            if (ptr == IntPtr.Zero)
+            {
+                RLInterop.ThrowIfError("Could not load Q-table");
+                throw new InvalidOperationException("Could not load Q-table");
+            }
 
-            UIntPtr s = RLInterop.rl_get_qtable_states(ptr);
-            UIntPtr a = RLInterop.rl_get_qtable_actions(ptr);
-            return FromNative(ptr, (uint)s.ToUInt64(), (uint)a.ToUInt64());
+            try
+            {
+                UIntPtr states = RLInterop.rl_get_qtable_states(ptr);
+                UIntPtr actions = RLInterop.rl_get_qtable_actions(ptr);
+                RLInterop.ThrowIfError("Could not read loaded Q-table dimensions");
+                return FromNative(ptr, checked((uint)states.ToUInt64()), checked((uint)actions.ToUInt64()));
+            }
+            catch
+            {
+                RLInterop.rl_free_qtable(ptr);
+                throw;
+            }
+        }
+
+        private void ValidateIndex(uint state, uint action)
+        {
+            if (state >= NumStates) throw new ArgumentOutOfRangeException(nameof(state));
+            if (action >= NumActions) throw new ArgumentOutOfRangeException(nameof(action));
         }
 
         private void ThrowIfDisposed()

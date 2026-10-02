@@ -55,16 +55,16 @@ namespace NNW.Interop
         public static extern UIntPtr nn_get_layer_tensor_count(IntPtr model, UIntPtr layer);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern UIntPtr nn_get_layer_name(IntPtr model, UIntPtr layer, byte[] output, UIntPtr capacity);
+        public static extern UIntPtr nn_get_layer_name(IntPtr model, UIntPtr layer, byte[]? output, UIntPtr capacity);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern UIntPtr nn_get_layer_description(IntPtr model, UIntPtr layer, byte[] output, UIntPtr capacity);
+        public static extern UIntPtr nn_get_layer_description(IntPtr model, UIntPtr layer, byte[]? output, UIntPtr capacity);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern UIntPtr nn_get_layer_parameter_name(IntPtr model, UIntPtr layer, UIntPtr parameter, byte[] output, UIntPtr capacity);
+        public static extern UIntPtr nn_get_layer_parameter_name(IntPtr model, UIntPtr layer, UIntPtr parameter, byte[]? output, UIntPtr capacity);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern UIntPtr nn_get_layer_gradient_name(IntPtr model, UIntPtr layer, UIntPtr gradient, byte[] output, UIntPtr capacity);
+        public static extern UIntPtr nn_get_layer_gradient_name(IntPtr model, UIntPtr layer, UIntPtr gradient, byte[]? output, UIntPtr capacity);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nn_get_layer_parameter_data(IntPtr model, UIntPtr layer, UIntPtr parameter, out UIntPtr count, [Out] UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);

@@ -28,11 +28,11 @@ namespace NNW.Core.NN
         public string Name { get; }
         public string GradientName { get; }
         public TensorState Value { get; }
-        public TensorState Gradient { get; }
-        public TensorStats Stats { get; }
-        public TensorStats GradientStats { get; }
+        public TensorState? Gradient { get; }
+        public TensorStats? Stats { get; }
+        public TensorStats? GradientStats { get; }
         public ParameterState(string name, string gradientName, TensorState value,
-            TensorState gradient, TensorStats stats, TensorStats gradientStats)
+            TensorState? gradient, TensorStats? stats, TensorStats? gradientStats)
         { Name = name; GradientName = gradientName; Value = value; Gradient = gradient; Stats = stats; GradientStats = gradientStats; }
     }
 
@@ -41,12 +41,12 @@ namespace NNW.Core.NN
         public string Name { get; }
         public string Description { get; }
         public ParameterState[] Parameters { get; }
-        public TensorState Input { get; }
-        public TensorState Output { get; }
-        public TensorStats InputStats { get; }
-        public TensorStats OutputStats { get; }
+        public TensorState? Input { get; }
+        public TensorState? Output { get; }
+        public TensorStats? InputStats { get; }
+        public TensorStats? OutputStats { get; }
         public LayerState(string name, string description, ParameterState[] parameters,
-            TensorState input, TensorState output, TensorStats inputStats, TensorStats outputStats)
+            TensorState? input, TensorState? output, TensorStats? inputStats, TensorStats? outputStats)
         { Name = name; Description = description; Parameters = parameters; Input = input; Output = output; InputStats = inputStats; OutputStats = outputStats; }
     }
 
@@ -207,21 +207,23 @@ namespace NNW.Core.NN
                     var gradient = ReadTensor((out UIntPtr count, UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank) =>
                         NNInterop.nn_get_layer_gradient_data(_handle.DangerousGetHandle(), new UIntPtr(layerIndex),
                             new UIntPtr(parameterIndex), out count, shape, capacity, out rank));
+                    if (value == null)
+                        throw new InvalidOperationException("Native layer parameter data is unavailable");
                     parameters[parameterIndex] = new ParameterState(
-                        ReadName((byte[] output, UIntPtr capacity) => NNInterop.nn_get_layer_parameter_name(
+                        ReadName((byte[]? output, UIntPtr capacity) => NNInterop.nn_get_layer_parameter_name(
                             _handle.DangerousGetHandle(), new UIntPtr(layerIndex), new UIntPtr(parameterIndex), output, capacity)),
-                        ReadName((byte[] output, UIntPtr capacity) => NNInterop.nn_get_layer_gradient_name(
+                        ReadName((byte[]? output, UIntPtr capacity) => NNInterop.nn_get_layer_gradient_name(
                             _handle.DangerousGetHandle(), new UIntPtr(layerIndex), new UIntPtr(parameterIndex), output, capacity)),
                         value, gradient,
                         ReadStats((out float min, out float max, out float mean, out float stdDev) => NNInterop.nn_get_layer_parameter_stats(
                             _handle.DangerousGetHandle(), new UIntPtr(layerIndex), new UIntPtr(parameterIndex), out min, out max, out mean, out stdDev), value.Data.Length),
                         ReadStats((out float min, out float max, out float mean, out float stdDev) => NNInterop.nn_get_layer_gradient_stats(
-                            _handle.DangerousGetHandle(), new UIntPtr(layerIndex), new UIntPtr(parameterIndex), out min, out max, out mean, out stdDev), gradient.Data.Length));
+                            _handle.DangerousGetHandle(), new UIntPtr(layerIndex), new UIntPtr(parameterIndex), out min, out max, out mean, out stdDev), gradient?.Data.Length ?? 0));
                     totalParameters += (ulong)value.Data.Length;
                 }
                 layers[layerIndex] = new LayerState(
-                    ReadName((byte[] output, UIntPtr capacity) => NNInterop.nn_get_layer_name(_handle.DangerousGetHandle(), new UIntPtr(layerIndex), output, capacity)),
-                    ReadName((byte[] output, UIntPtr capacity) => NNInterop.nn_get_layer_description(_handle.DangerousGetHandle(), new UIntPtr(layerIndex), output, capacity)),
+                    ReadName((byte[]? output, UIntPtr capacity) => NNInterop.nn_get_layer_name(_handle.DangerousGetHandle(), new UIntPtr(layerIndex), output, capacity)),
+                    ReadName((byte[]? output, UIntPtr capacity) => NNInterop.nn_get_layer_description(_handle.DangerousGetHandle(), new UIntPtr(layerIndex), output, capacity)),
                     parameters,
                     ReadTensor((out UIntPtr count, UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank) => NNInterop.nn_get_layer_input_data(
                         _handle.DangerousGetHandle(), new UIntPtr(layerIndex), out count, shape, capacity, out rank)),
@@ -256,7 +258,7 @@ namespace NNW.Core.NN
             return new Model(new NativeModelHandle(ptr));
         }
 
-        private delegate UIntPtr NameReader(byte[] output, UIntPtr capacity);
+        private delegate UIntPtr NameReader(byte[]? output, UIntPtr capacity);
         private delegate IntPtr TensorReader(out UIntPtr count, UIntPtr[] shape, UIntPtr capacity, out UIntPtr rank);
         private delegate int StatsReader(out float min, out float max, out float mean, out float stdDev);
 
@@ -271,7 +273,7 @@ namespace NNW.Core.NN
             return Encoding.UTF8.GetString(buffer, 0, length);
         }
 
-        private static TensorState ReadTensor(TensorReader read)
+        private static TensorState? ReadTensor(TensorReader read)
         {
             var shape = new UIntPtr[8];
             IntPtr data = read(out UIntPtr count, shape, new UIntPtr((uint)shape.Length), out UIntPtr rank);
@@ -284,7 +286,7 @@ namespace NNW.Core.NN
             return new TensorState(values, dimensions);
         }
 
-        private static TensorStats ReadStats(StatsReader read, int count = 0)
+        private static TensorStats? ReadStats(StatsReader read, int count = 0)
         {
             if (read(out float min, out float max, out float mean, out float stdDev) == 0) return null;
             return new TensorStats((ulong)count, min, max, mean, stdDev);

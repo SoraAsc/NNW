@@ -18,6 +18,109 @@ export interface QLearningTelemetry {
   averageEpisodeLength: number;
 }
 
+/** An independently owned tabular Q-value matrix. */
+export class QTable {
+  private handle: number;
+  private disposed = false;
+
+  private constructor(private readonly wasm: WasmBinding, handle: number) {
+    this.handle = handle;
+  }
+
+  static create(wasm: WasmBinding, states: number, actions: number): QTable {
+    QTable.assertPositiveInteger(states, "states");
+    QTable.assertPositiveInteger(actions, "actions");
+    wasm.raw._rl_clear_last_error();
+    const handle = wasm.raw._rl_create_qtable(states, actions);
+    if (!handle) throw QTable.nativeError(wasm, "Could not create Q-table");
+    return new QTable(wasm, handle);
+  }
+
+  static load(wasm: WasmBinding, path: string): QTable {
+    const pathPtr = wasm.memory.allocCString(path);
+    try {
+      wasm.raw._rl_clear_last_error();
+      const handle = wasm.raw._rl_qtable_load(pathPtr);
+      if (!handle) throw QTable.nativeError(wasm, "Could not load Q-table");
+      return new QTable(wasm, handle);
+    } finally {
+      wasm.memory.free(pathPtr);
+    }
+  }
+
+  get states(): number {
+    this.assertAlive();
+    return this.wasm.raw._rl_get_qtable_states(this.handle);
+  }
+
+  get actions(): number {
+    this.assertAlive();
+    return this.wasm.raw._rl_get_qtable_actions(this.handle);
+  }
+
+  get(state: number, action: number): number {
+    this.assertIndex(state, action);
+    this.wasm.raw._rl_clear_last_error();
+    const value = this.wasm.raw._rl_get_qtable(this.handle, state, action);
+    this.throwIfNativeError("Could not read Q-table");
+    return value;
+  }
+
+  set(state: number, action: number, value: number): void {
+    this.assertIndex(state, action);
+    if (!Number.isFinite(value)) throw new Error("value must be finite");
+    this.wasm.raw._rl_clear_last_error();
+    this.wasm.raw._rl_set_qtable(this.handle, state, action, value);
+    this.throwIfNativeError("Could not update Q-table");
+  }
+
+  save(path: string): void {
+    this.assertAlive();
+    const pathPtr = this.wasm.memory.allocCString(path);
+    try {
+      this.wasm.raw._rl_clear_last_error();
+      if (!this.wasm.raw._rl_qtable_save(this.handle, pathPtr))
+        throw QTable.nativeError(this.wasm, "Could not save Q-table");
+    } finally {
+      this.wasm.memory.free(pathPtr);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.wasm.raw._rl_free_qtable(this.handle);
+    this.disposed = true;
+  }
+
+  private assertIndex(state: number, action: number): void {
+    this.assertAlive();
+    if (!Number.isInteger(state) || state < 0 || state >= this.states)
+      throw new Error(`Invalid state: ${state}`);
+    if (!Number.isInteger(action) || action < 0 || action >= this.actions)
+      throw new Error(`Invalid action: ${action}`);
+  }
+
+  private assertAlive(): void {
+    if (this.disposed) throw new Error("QTable used after dispose()");
+  }
+
+  private throwIfNativeError(operation: string): void {
+    if (this.wasm.raw._rl_get_last_error() !== 0)
+      throw QTable.nativeError(this.wasm, operation);
+  }
+
+  private static nativeError(wasm: WasmBinding, operation: string): Error {
+    const message = wasm.memory.readCString(wasm.raw._rl_get_last_error());
+    wasm.raw._rl_clear_last_error();
+    return new Error(`${operation}: ${message || "unknown native error"}`);
+  }
+
+  private static assertPositiveInteger(value: number, name: string): void {
+    if (!Number.isInteger(value) || value <= 0)
+      throw new Error(`${name} must be a positive integer`);
+  }
+}
+
 /** Tabular Q-learning agent backed by the native/WASM NNW implementation. */
 export class QLearningAgent {
   private handle: number;
@@ -53,16 +156,23 @@ export class QLearningAgent {
     );
     if (!this.handle) throw this.nativeError("Failed to create Q-learning agent");
 
-    this.epsilonStart = config.epsilonStart ?? 1;
-    this.epsilonMin = config.epsilonMin ?? 0.02;
-    this.epsilonDecay = config.epsilonDecay ?? 0.00002;
-    if (config.epsilonDecayType !== undefined && config.epsilonDecayType !== "linear" &&
-        config.epsilonDecayType !== "exponential") throw new Error("Unknown epsilonDecayType");
-    this.epsilonDecayType = config.epsilonDecayType === "linear" ? 0 : 1;
-    this.policy = config.policy ?? "epsilonGreedy";
-    this.configureExploration(this.epsilonStart);
-    if (config.rewardClip) this.setRewardClip(config.rewardClip.minimum, config.rewardClip.maximum);
-    if (config.rewardNormalizationScale !== undefined) this.setRewardNormalization(config.rewardNormalizationScale);
+    try {
+      this.epsilonStart = config.epsilonStart ?? 1;
+      this.epsilonMin = config.epsilonMin ?? 0.02;
+      this.epsilonDecay = config.epsilonDecay ?? 0.00002;
+      if (config.epsilonDecayType !== undefined && config.epsilonDecayType !== "linear" &&
+          config.epsilonDecayType !== "exponential") throw new Error("Unknown epsilonDecayType");
+      this.epsilonDecayType = config.epsilonDecayType === "linear" ? 0 : 1;
+      this.policy = config.policy ?? "epsilonGreedy";
+      this.configureExploration(this.epsilonStart);
+      if (config.rewardClip) this.setRewardClip(config.rewardClip.minimum, config.rewardClip.maximum);
+      if (config.rewardNormalizationScale !== undefined)
+        this.setRewardNormalization(config.rewardNormalizationScale);
+    } catch (error) {
+      wasm.raw._rl_free_agent(this.handle);
+      this.handle = 0;
+      throw error;
+    }
   }
 
   chooseAction(state: number): number {
@@ -86,6 +196,14 @@ export class QLearningAgent {
       if (this.decayPerStep) this.wasm.raw._rl_update_agent_epsilon_step(this.handle);
       else if (done) this.wasm.raw._rl_update_agent_epsilon_episode(this.handle);
     }
+  }
+
+  /** Finalizes an episode when it ended outside a normal terminal transition. */
+  notifyEpisodeEnd(): void {
+    this.assertAlive();
+    this.wasm.raw._rl_clear_last_error();
+    this.wasm.raw._rl_notify_agent_episode_end(this.handle);
+    this.checkNativeError("Could not finalize episode");
   }
 
   get epsilon(): number {
@@ -146,15 +264,19 @@ export class QLearningAgent {
 
   get training(): boolean {
     this.assertAlive();
-    return this.trainingEnabled;
+    this.wasm.raw._rl_clear_last_error();
+    const enabled = this.wasm.raw._rl_get_agent_training(this.handle) !== 0;
+    this.checkNativeError("Could not read training mode");
+    this.trainingEnabled = enabled;
+    return enabled;
   }
 
   set training(value: boolean) {
     this.assertAlive();
-    this.trainingEnabled = value;
     this.wasm.raw._rl_clear_last_error();
     this.wasm.raw._rl_set_agent_training(this.handle, value ? 1 : 0);
     this.checkNativeError("Could not set training mode");
+    this.trainingEnabled = value;
   }
 
   setPolicy(policy: QLearningPolicy, epsilon = this.epsilon): void {
@@ -291,9 +413,10 @@ export class QLearningAgent {
       this.decayPerStep = view.getUint32(44, true) !== 0;
       this.policy = view.getUint32(48, true) === 0 ? "greedy" : "epsilonGreedy";
       this.training = view.getUint32(52, true) !== 0;
-      this.configureExploration(view.getFloat32(28, true), view.getFloat32(32, true),
+      const restoredEpsilon = view.getFloat32(16, true);
+      this.configureExploration(restoredEpsilon, view.getFloat32(32, true),
         view.getFloat32(36, true), view.getUint32(40, true) === 0 ? 0 : 1,
-        view.getUint32(44, true) !== 0, view.getFloat32(16, true));
+        view.getUint32(44, true) !== 0, restoredEpsilon);
       if (view.getUint32(56, true)) this.setRewardClip(view.getFloat32(60, true), view.getFloat32(64, true));
       else this.disableRewardClip();
       if (view.getUint32(68, true)) this.setRewardNormalization(view.getFloat32(72, true));

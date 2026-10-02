@@ -105,12 +105,21 @@ namespace NNW.Interop
         public static extern IntPtr rl_get_agent_qtable(IntPtr agent);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr rl_get_agent_states(IntPtr agent);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr rl_get_agent_actions(IntPtr agent);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool rl_export_agent_qtable(IntPtr agent, [Out] float[] output, UIntPtr count);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool rl_import_agent_qtable(IntPtr agent, float[] values, UIntPtr count);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_clear_agent_qtable(IntPtr agent);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_agent_reward_clip(IntPtr agent, int enabled, float min_val, float max_val);

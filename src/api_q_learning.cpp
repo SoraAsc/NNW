@@ -262,20 +262,21 @@ void rl_set_agent_discount_factor(RL_Agent* agent, float gamma) {
 RL_QTable* rl_get_agent_qtable(RL_Agent* agent) {
   rl_clear_last_error();
   if (!agent) { set_rl_error("Agent is required"); return nullptr; }
-  QTable* original = agent->impl->get_qtable();
-  RL_QTable* qtable = new RL_QTable(
-    original->get_states_num(),
-    original->get_actions_num()
-  );
-  
-  const auto& data = original->get_data();
-  for (size_t i = 0; i < data.size(); ++i) {
-    size_t state = i / original->get_actions_num();
-    size_t action = i % original->get_actions_num();
-    qtable->impl->set(state, action, data[i]);
+  try {
+    QTable* original = agent->impl->get_qtable();
+    auto qtable = std::make_unique<RL_QTable>(
+      original->get_states_num(), original->get_actions_num());
+    const auto& data = original->get_data();
+    for (size_t i = 0; i < data.size(); ++i) {
+      const size_t state = i / original->get_actions_num();
+      const size_t action = i % original->get_actions_num();
+      qtable->impl->set(state, action, data[i]);
+    }
+    return qtable.release();
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return nullptr;
   }
-  
-  return qtable;
 }
 
 size_t rl_get_agent_states(const RL_Agent* agent) {
@@ -293,23 +294,39 @@ size_t rl_get_agent_actions(const RL_Agent* agent) {
 bool rl_export_agent_qtable(const RL_Agent* agent, float* out, size_t count) {
   rl_clear_last_error();
   if (!agent || !out) { set_rl_error("Agent and output buffer are required"); return false; }
-  const auto& data = agent->impl->get_qtable()->get_data();
-  if (count != data.size()) { set_rl_error("Q-table output buffer has the wrong size"); return false; }
-  std::copy(data.begin(), data.end(), out);
-  return true;
+  try {
+    const auto& data = agent->impl->get_qtable()->get_data();
+    if (count != data.size()) { set_rl_error("Q-table output buffer has the wrong size"); return false; }
+    std::copy(data.begin(), data.end(), out);
+    return true;
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return false;
+  } catch (...) {
+    set_rl_error("Unknown error while exporting Q-table");
+    return false;
+  }
 }
 
 bool rl_import_agent_qtable(RL_Agent* agent, const float* data, size_t count) {
   rl_clear_last_error();
   if (!agent || !data) { set_rl_error("Agent and Q-table input are required"); return false; }
-  QTable* table = agent->impl->get_qtable();
-  const size_t actions = table->get_actions_num();
-  if (count != table->get_states_num() * actions) { set_rl_error("Q-table input has the wrong size"); return false; }
-  for (size_t i = 0; i < count; ++i) {
-    if (!std::isfinite(data[i])) { set_rl_error("Q-table values must be finite"); return false; }
+  try {
+    QTable* table = agent->impl->get_qtable();
+    const size_t actions = table->get_actions_num();
+    if (count != table->get_states_num() * actions) { set_rl_error("Q-table input has the wrong size"); return false; }
+    for (size_t i = 0; i < count; ++i) {
+      if (!std::isfinite(data[i])) { set_rl_error("Q-table values must be finite"); return false; }
+    }
+    for (size_t i = 0; i < count; ++i) table->set(i / actions, i % actions, data[i]);
+    return true;
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return false;
+  } catch (...) {
+    set_rl_error("Unknown error while importing Q-table");
+    return false;
   }
-  for (size_t i = 0; i < count; ++i) table->set(i / actions, i % actions, data[i]);
-  return true;
 }
 
 void rl_clear_agent_qtable(RL_Agent* agent) {
@@ -377,29 +394,43 @@ void rl_notify_agent_episode_end(RL_Agent* agent) {
 bool rl_qtable_save(RL_QTable* qtable, const char* path) {
   rl_clear_last_error();
   if (!qtable || !path) { set_rl_error("Q-table and checkpoint path are required"); return false; }
-  if (!save_q_table(*qtable->impl, std::string(path))) {
-    set_rl_error("Could not save Q-table checkpoint"); return false;
+  try {
+    if (!save_q_table(*qtable->impl, std::string(path))) {
+      set_rl_error("Could not save Q-table checkpoint");
+      return false;
+    }
+    return true;
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return false;
+  } catch (...) {
+    set_rl_error("Unknown error while saving agent checkpoint");
+    return false;
   }
-  return true;
 }
 
 RL_QTable* rl_qtable_load(const char* path) {
   rl_clear_last_error();
   if (!path) { set_rl_error("Q-table checkpoint path is required"); return nullptr; }
-  // create dummy qtable and let load resize it
-  RL_QTable* q = new RL_QTable(1, 1);
-  if (!load_q_table(*q->impl, std::string(path))) {
-    delete q;
-    set_rl_error("Could not load Q-table checkpoint");
+  try {
+    // Create a temporary table and let the checkpoint loader set its dimensions.
+    auto qtable = std::make_unique<RL_QTable>(1, 1);
+    if (!load_q_table(*qtable->impl, std::string(path))) {
+      set_rl_error("Could not load Q-table checkpoint");
+      return nullptr;
+    }
+    return qtable.release();
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
     return nullptr;
   }
-  return q;
 }
 
 // Agent save/load (includes q-table and basic agent params)
 bool rl_save_agent(RL_Agent* agent, const char* path) {
   rl_clear_last_error();
   if (!agent || !path) { set_rl_error("Agent and checkpoint path are required"); return false; }
+  try {
   std::ofstream ofs(path, std::ios::binary);
   if (!ofs) { set_rl_error("Could not open agent checkpoint for writing"); return false; }
 
@@ -452,11 +483,16 @@ bool rl_save_agent(RL_Agent* agent, const char* path) {
 
   if (!ofs.good()) set_rl_error("Could not write agent checkpoint");
   return ofs.good();
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return false;
+  }
 }
 
 RL_Agent* rl_load_agent(const char* path) {
   rl_clear_last_error();
   if (!path) { set_rl_error("Agent checkpoint path is required"); return nullptr; }
+  try {
   std::ifstream ifs(path, std::ios::binary);
   if (!ifs) { set_rl_error("Could not open agent checkpoint"); return nullptr; }
 
@@ -484,7 +520,9 @@ RL_Agent* rl_load_agent(const char* path) {
   ifs.read(reinterpret_cast<char*>(&training), sizeof(training));
   if (!ifs) { set_rl_error("Truncated agent checkpoint"); return nullptr; }
 
-  RL_Agent* agent = rl_create_agent(static_cast<size_t>(s), static_cast<size_t>(a), lr, gamma);
+  std::unique_ptr<RL_Agent> agent_owner(
+    rl_create_agent(static_cast<size_t>(s), static_cast<size_t>(a), lr, gamma));
+  RL_Agent* agent = agent_owner.get();
   if (!agent) return nullptr;
 
   agent->impl->set_training(training != 0);
@@ -520,7 +558,7 @@ RL_Agent* rl_load_agent(const char* path) {
       (policy_type != RL_POLICY_GREEDY && policy_type != RL_POLICY_EPSILON_GREEDY) ||
       !std::isfinite(clip_min) || !std::isfinite(clip_max) || clip_min > clip_max ||
       !std::isfinite(norm_scale) || norm_scale <= 0) {
-    rl_free_agent(agent);
+    agent_owner.reset();
     set_rl_error("Invalid configuration in agent checkpoint");
     return nullptr;
   }
@@ -528,14 +566,15 @@ RL_Agent* rl_load_agent(const char* path) {
   // apply policy and epsilon
   rl_clear_last_error();
   rl_set_agent_policy(agent, static_cast<RL_PolicyType>(policy_type), static_cast<float>(agent->current_eps));
-  if (!g_rl_last_error.empty()) { rl_free_agent(agent); return nullptr; }
+  if (!g_rl_last_error.empty()) { agent_owner.reset(); return nullptr; }
   rl_set_agent_epsilon_decay(agent, agent->eps_start, agent->eps_min, agent->eps_rate, static_cast<EpsilonDecayType>(agent->eps_type), agent->eps_per_step ? 1 : 0);
-  if (!g_rl_last_error.empty()) { rl_free_agent(agent); return nullptr; }
+  if (!g_rl_last_error.empty()) { agent_owner.reset(); return nullptr; }
 
   // apply reward clip/normalization
-  rl_set_agent_reward_clip(agent, agent ? (clip_enabled ? 1 : 0) : 0, clip_min, clip_max);
-  rl_set_agent_reward_normalization(agent, agent ? (norm_enabled ? 1 : 0) : 0, norm_scale);
-  if (!g_rl_last_error.empty()) { rl_free_agent(agent); return nullptr; }
+  rl_set_agent_reward_clip(agent, clip_enabled ? 1 : 0, clip_min, clip_max);
+  if (!g_rl_last_error.empty()) { agent_owner.reset(); return nullptr; }
+  rl_set_agent_reward_normalization(agent, norm_enabled ? 1 : 0, norm_scale);
+  if (!g_rl_last_error.empty()) { agent_owner.reset(); return nullptr; }
 
   // read qtable data
   QTable* t = agent->impl->get_qtable();
@@ -543,7 +582,10 @@ RL_Agent* rl_load_agent(const char* path) {
   std::vector<float> data(total);
   if (total > 0) {
     ifs.read(reinterpret_cast<char*>(data.data()), total * sizeof(float));
-    if (!ifs) { rl_free_agent(agent); set_rl_error("Truncated Q-table in agent checkpoint"); return nullptr; }
+    if (!ifs) {
+      set_rl_error("Truncated Q-table in agent checkpoint");
+      return nullptr;
+    }
     for (size_t i = 0; i < total; ++i) {
       size_t state = i / t->get_actions_num();
       size_t action = i % t->get_actions_num();
@@ -551,5 +593,12 @@ RL_Agent* rl_load_agent(const char* path) {
     }
   }
 
-  return agent;
+  return agent_owner.release();
+  } catch (const std::exception& e) {
+    set_rl_error(e.what());
+    return nullptr;
+  } catch (...) {
+    set_rl_error("Unknown error while loading agent checkpoint");
+    return nullptr;
+  }
 }
