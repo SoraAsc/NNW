@@ -109,6 +109,12 @@ async function main() {
     // learningRate, gamma, gaeLambda, clipRange, etc. all can be overridden here if needed.
   });
 
+  agent.setUpdateCallback(({ policyLoss, valueLoss, entropy, step }) => {
+    if (step % 100 === 0) {
+      console.log(`ppo update=${step} policy=${policyLoss.toFixed(4)} value=${valueLoss.toFixed(4)} entropy=${entropy.toFixed(4)}`);
+    }
+  });
+
   const envs = Array.from({ length: NUM_ENVS }, (_, i) => new CartPoleEnv(i * 42));
 
   let obs: number[] = new Array(NUM_ENVS * STATE_DIM).fill(0);

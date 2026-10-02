@@ -4,6 +4,17 @@ using NNW.Core.RL;
 
 namespace NNW.Interop
 {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void RL_PPOUpdateCallback(float policyLoss, float valueLoss,
+        float entropy, UIntPtr epoch, UIntPtr step, IntPtr actor, IntPtr critic, IntPtr userData);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RL_EpsilonDecayConfig
+    {
+        public double start, minimum, rate;
+        public int type, per_step;
+    }
+
     internal static class RLInterop
     {
         private const string LIB_NAME = "nn";
@@ -12,6 +23,30 @@ namespace NNW.Interop
         {
             NativeNNResolver.EnsureLoaded();
         }
+
+        public static void ClearError() { rl_clear_last_error(); rl_ppo_clear_last_error(); }
+        public static void ThrowIfError(string operation)
+        {
+            IntPtr ptr = rl_get_last_error();
+            bool ppoError = false;
+            if (ptr == IntPtr.Zero)
+            {
+                ptr = rl_ppo_get_last_error_for_error_check();
+                ppoError = ptr != IntPtr.Zero;
+            }
+            if (ptr == IntPtr.Zero) return;
+            string message = Marshal.PtrToStringAnsi(ptr) ?? "Unknown RL error";
+            if (ppoError) rl_ppo_clear_last_error_for_error_check(); else rl_clear_last_error();
+            throw new InvalidOperationException(operation + ": " + message);
+        }
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr rl_get_last_error();
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void rl_clear_last_error();
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_ppo_get_last_error")]
+        private static extern IntPtr rl_ppo_get_last_error_for_error_check();
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_ppo_clear_last_error")]
+        private static extern void rl_ppo_clear_last_error_for_error_check();
         
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr rl_create_qtable(UIntPtr states_num, UIntPtr actions_num);
@@ -70,6 +105,14 @@ namespace NNW.Interop
         public static extern IntPtr rl_get_agent_qtable(IntPtr agent);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool rl_export_agent_qtable(IntPtr agent, [Out] float[] output, UIntPtr count);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool rl_import_agent_qtable(IntPtr agent, float[] values, UIntPtr count);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_agent_reward_clip(IntPtr agent, int enabled, float min_val, float max_val);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
@@ -96,6 +139,9 @@ namespace NNW.Interop
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool rl_set_agent_epsilon_decay(IntPtr agent, double start, double min, double rate, int type, int per_step);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool rl_get_agent_epsilon_decay(IntPtr agent, out RL_EpsilonDecayConfig config);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_update_agent_epsilon_step(IntPtr agent);
@@ -121,5 +167,36 @@ namespace NNW.Interop
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr rl_load_agent([MarshalAs(UnmanagedType.LPStr)] string path);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr rl_ppo_create_agent(IntPtr actor, IntPtr critic, ActionSpace actionSpace,
+            IntPtr actionSizes, UIntPtr actionSizesCount, NNW.Core.NN.Optimizer optimizer,
+            UIntPtr numEnvs, UIntPtr rolloutSteps, float learningRate, float gamma, float gaeLambda,
+            float clipRange, float valueLossCoef, float entropyCoef, float maxGradNorm,
+            UIntPtr epochs, UIntPtr minibatchSize);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_free_agent(IntPtr agent);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr rl_ppo_get_last_error();
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_clear_last_error();
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_set_training(IntPtr agent, int training);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int rl_ppo_get_training(IntPtr agent);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr rl_ppo_get_state_dim(IntPtr agent);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr rl_ppo_get_action_dim(IntPtr agent);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_set_update_callback(IntPtr agent, RL_PPOUpdateCallback? callback, IntPtr userData);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_collect_step(IntPtr agent, float[] states, UIntPtr batchSize,
+            [Out] float[] actions, [Out] float[] logProbs, [Out] float[] values);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_store_transition(IntPtr agent, float[] states, UIntPtr batchSize,
+            float[] actions, float[] logProbs, float[] rewards, float[] terminals, float[] values);
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void rl_ppo_train(IntPtr agent, float[] nextValues, UIntPtr batchSize, float[] nextTerminals);
     }
 }

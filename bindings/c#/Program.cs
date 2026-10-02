@@ -13,7 +13,8 @@ class Program
             Console.WriteLine("  AND  - Logic Gate AND");
             Console.WriteLine("  XOR  - Logic Gate XOR");
             Console.WriteLine("  QT   - Q-Table");
-            Console.Write("Type QT, AND or XOR (or run as an arg): ");
+            Console.WriteLine("  PPO  - Proximal Policy Optimization");
+            Console.Write("Type QT, PPO, AND or XOR (or run as an arg): ");
             choice = Console.ReadLine()?.Trim().ToUpperInvariant() ?? string.Empty;
         }
 
@@ -29,6 +30,9 @@ class Program
                     break;
                 case "QT":
                     QLearningExample.Run();
+                    break;
+                case "PPO":
+                    PPOExample.Run();
                     break;
                 default:
                     Console.WriteLine("Invalid Option. Use QT, AND or XOR.");

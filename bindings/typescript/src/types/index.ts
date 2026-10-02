@@ -72,6 +72,10 @@ export interface QLearningAgentConfig {
   epsilonDecay?: number;
   /** @default "step" */
   epsilonDecayInterval?: "step" | "episode";
+  epsilonDecayType?: "linear" | "exponential";
+  policy?: "greedy" | "epsilonGreedy";
+  rewardClip?: { minimum: number; maximum: number };
+  rewardNormalizationScale?: number;
 }
 
 const ACTIVATION_MAP: Record<string, Activation> = {

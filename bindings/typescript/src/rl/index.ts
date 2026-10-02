@@ -50,6 +50,7 @@ export class PPOAgent {
    * - multiDiscrete: one float per entry in `multiDiscreteSizes`
    */
   private readonly actionDim: number;
+  private updateCallbackPtr = 0;
 
   /** @internal use `createPPOAgent` on the NNW instance instead of calling this directly */
   constructor(
@@ -166,6 +167,36 @@ export class PPOAgent {
     this.wasm.raw._rl_ppo_set_training(this.handle, enabled ? 1 : 0);
   }
 
+  /** Receives metrics and copied actor/critic parameter arrays per minibatch. */
+  setUpdateCallback(callback: ((update: {
+    policyLoss: number;
+    valueLoss: number;
+    entropy: number;
+    epoch: number;
+    step: number;
+    actorParameters: Float32Array;
+    criticParameters: Float32Array;
+  }) => void) | undefined): void {
+    this.assertAlive();
+    if (this.updateCallbackPtr) {
+      this.wasm.raw._rl_ppo_set_update_callback(this.handle, 0, 0);
+      this.wasm.raw.removeFunction?.(this.updateCallbackPtr);
+      this.updateCallbackPtr = 0;
+    }
+    if (!callback) return;
+    const addFunction = this.wasm.raw.addFunction;
+    if (!addFunction) throw new Error("This WebAssembly build does not support callbacks");
+    this.updateCallbackPtr = addFunction((...args: number[]) => {
+      const [policyLoss, valueLoss, entropy, epoch, step] = args;
+      callback({
+        policyLoss, valueLoss, entropy, epoch, step,
+        actorParameters: this.actor.exportParameters(),
+        criticParameters: this.critic.exportParameters(),
+      });
+    }, "vfffiiiii");
+    this.wasm.raw._rl_ppo_set_update_callback(this.handle, this.updateCallbackPtr, 0);
+  }
+
   /** Stores one rollout step's transitions in the agent's buffer. */
   storeTransition(
     states: number[],
@@ -215,11 +246,22 @@ export class PPOAgent {
     memory.withArrays([nextValue, nextTerminal], ([nextValuePtr, nextTerminalPtr]) => {
       this.wasm.call(() => raw._rl_ppo_train(this.handle, nextValuePtr, nextValue.length, nextTerminalPtr));
     });
+    const errorPtr = raw._rl_ppo_get_last_error();
+    if (errorPtr !== 0) {
+      const message = memory.readCString(errorPtr);
+      raw._rl_ppo_clear_last_error();
+      throw new Error(`Could not train PPO agent: ${message}`);
+    }
   }
 
   /** Frees the agent. Does NOT free the actor/critic models — call `.dispose()` on those separately if desired. */
   dispose(): void {
     if (this.disposed) return;
+    if (this.updateCallbackPtr) {
+      this.wasm.raw._rl_ppo_set_update_callback(this.handle, 0, 0);
+      this.wasm.raw.removeFunction?.(this.updateCallbackPtr);
+      this.updateCallbackPtr = 0;
+    }
     this.wasm.raw._rl_ppo_free_agent(this.handle);
     this.disposed = true;
   }

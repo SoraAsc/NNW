@@ -30,6 +30,11 @@ class NN_TrainerConfig(ctypes.Structure):
         ("learning_rate", ctypes.c_float),
     ]
 
+class RL_EpsilonDecayConfig(ctypes.Structure):
+    _fields_ = [("start", ctypes.c_double), ("minimum", ctypes.c_double),
+                ("rate", ctypes.c_double), ("type", ctypes.c_int),
+                ("per_step", ctypes.c_int)]
+
 # Function prototypes
 lib.nn_create_model.restype = ctypes.c_void_p
 lib.nn_create_model.argtypes = [ctypes.c_size_t]
@@ -94,6 +99,10 @@ lib.nn_clear_last_error.argtypes = []
 lib.nn_clear_last_error.restype = None
 
 # Tabular reinforcement learning
+lib.rl_get_last_error.argtypes = []
+lib.rl_get_last_error.restype = ctypes.c_char_p
+lib.rl_clear_last_error.argtypes = []
+lib.rl_clear_last_error.restype = None
 lib.rl_create_qtable.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
 lib.rl_create_qtable.restype = ctypes.c_void_p
 lib.rl_free_qtable.argtypes = [ctypes.c_void_p]
@@ -115,6 +124,8 @@ lib.rl_set_agent_policy.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_floa
 lib.rl_set_agent_epsilon_decay.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double,
                                            ctypes.c_double, ctypes.c_int, ctypes.c_int]
 lib.rl_set_agent_epsilon_decay.restype = ctypes.c_bool
+lib.rl_get_agent_epsilon_decay.argtypes = [ctypes.c_void_p, ctypes.POINTER(RL_EpsilonDecayConfig)]
+lib.rl_get_agent_epsilon_decay.restype = ctypes.c_bool
 for _name, _result in (("rl_update_agent_epsilon_step", None),
                        ("rl_update_agent_epsilon_episode", None),
                        ("rl_reset_agent_epsilon", None),
@@ -231,6 +242,6 @@ lib.nn_free_model.restype = None
 lib.nn_free_trainer.argtypes = [ctypes.c_void_p]
 lib.nn_free_trainer.restype = None
 NN_TrainCallback = ctypes.CFUNCTYPE(
-    None, ctypes.c_float, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p)
+    None, ctypes.c_float, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p)
 lib.nn_trainer_set_callback.argtypes = [ctypes.c_void_p, NN_TrainCallback, ctypes.c_void_p]
 lib.nn_trainer_set_callback.restype = None

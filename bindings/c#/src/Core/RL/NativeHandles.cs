@@ -7,7 +7,7 @@ namespace NNW.Core.RL
     public sealed class NativeQTableHandle : SafeHandleZeroOrMinusOneIsInvalid
     {
         public NativeQTableHandle() : base(true) { }
-        public NativeQTableHandle(IntPtr handle) : base(true) { SetHandle(handle); }
+        public NativeQTableHandle(IntPtr handle, bool ownsHandle = true) : base(ownsHandle) { SetHandle(handle); }
 
         protected override bool ReleaseHandle()
         {
@@ -26,5 +26,12 @@ namespace NNW.Core.RL
             RLInterop.rl_free_agent(handle);
             return true;
         }
+    }
+
+    public sealed class NativePPOAgentHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public NativePPOAgentHandle() : base(true) { }
+        public NativePPOAgentHandle(IntPtr handle) : base(true) { SetHandle(handle); }
+        protected override bool ReleaseHandle() { RLInterop.rl_ppo_free_agent(handle); return true; }
     }
 }

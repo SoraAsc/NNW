@@ -239,7 +239,7 @@ class Sequential:
         if callback is not None:
             if not callable(callback):
                 raise TypeError("callback must be callable")
-            def on_update(loss: float, epoch: int, step: int, _: object) -> None:
+            def on_update(loss: float, epoch: int, step: int, _model: object, _: object) -> None:
                 try:
                     value = float(loss)
                     history.losses.append(value)

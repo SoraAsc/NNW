@@ -12,6 +12,13 @@ export interface TrainerConfig {
   loss?: TrainerLoss;
 }
 
+export interface TrainingUpdate {
+  loss: number;
+  epoch: number;
+  step: number;
+  parameters: Float32Array;
+}
+
 /**
  * A feed-forward network living in wasm memory.
  *
@@ -172,7 +179,8 @@ export class NeuralNetworkTrainer {
   }
 
   /** Trains one epoch and returns the average MSE loss. */
-  train(inputs: number[] | Float32Array, targets: number[] | Float32Array): number {
+  train(inputs: number[] | Float32Array, targets: number[] | Float32Array,
+        callback?: (update: TrainingUpdate) => void): number {
     this.assertAlive();
     const x = Array.from(inputs);
     const y = Array.from(targets);
@@ -182,8 +190,21 @@ export class NeuralNetworkTrainer {
     const sampleCount = x.length / this.model.inputDim;
     if (y.length !== sampleCount * this.model.outputDim)
       throw new Error(`Expected ${sampleCount * this.model.outputDim} target values, got ${y.length}`);
-    return this.wasm.memory.withArrays([x, y], ([xPtr, yPtr]) =>
-      this.wasm.call(() =>
+    let callbackPtr = 0;
+    const callbackErrors: unknown[] = [];
+    if (callback) {
+      const addFunction = this.wasm.raw.addFunction;
+      if (!addFunction) throw new Error("This WebAssembly build does not support callbacks");
+      callbackPtr = addFunction((...args: number[]) => {
+        const [loss, epoch, step] = args;
+        try { callback({ loss, epoch, step, parameters: this.model.exportParameters() }); }
+        catch (error) { callbackErrors.push(error); }
+      }, "vfiiii");
+      this.wasm.raw._nn_trainer_set_callback(this.handle, callbackPtr, 0);
+    }
+    try {
+      const loss = this.wasm.memory.withArrays([x, y], ([xPtr, yPtr]) =>
+        this.wasm.call(() =>
         this.wasm.raw._nn_train_fit(
           this.handle,
           xPtr,
@@ -193,7 +214,21 @@ export class NeuralNetworkTrainer {
           this.model.outputDim,
         ),
       ),
-    );
+      );
+      const errorPtr = this.wasm.raw._nn_get_last_error();
+      if (errorPtr !== 0) {
+        const message = this.wasm.memory.readCString(errorPtr);
+        this.wasm.raw._nn_clear_last_error();
+        throw new Error(`Could not train model: ${message}`);
+      }
+      if (callbackErrors.length) throw callbackErrors[0];
+      return loss;
+    } finally {
+      if (callbackPtr) {
+        this.wasm.raw._nn_trainer_set_callback(this.handle, 0, 0);
+        this.wasm.raw.removeFunction?.(callbackPtr);
+      }
+    }
   }
 
   dispose(): void {

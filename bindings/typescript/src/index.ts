@@ -11,9 +11,9 @@ import {
 } from "./checkpoint/index.js";
 
 export * from "./types/index.js";
-export { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig } from "./nn/index.js";
+export { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig, type TrainingUpdate } from "./nn/index.js";
 export { PPOAgent } from "./rl/index.js";
-export { QLearningAgent } from "./rl/q-learning.js";
+export { QLearningAgent, type QLearningTelemetry } from "./rl/q-learning.js";
 export { loadCheckpoint, resetModels, saveCheckpoint, type CheckpointModels } from "./checkpoint/index.js";
 
 /**

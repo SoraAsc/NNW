@@ -39,7 +39,7 @@ extern "C" {
   } NN_TrainerConfig; 
 
   typedef void (*NN_TrainCallback)(float loss, size_t epoch, size_t step,
-                                   void* user_data);
+                                   NN_Model* model, void* user_data);
 
   // Model
   API NN_Model* nn_create_model(size_t input_dim);

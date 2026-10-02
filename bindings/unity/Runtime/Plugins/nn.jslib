@@ -1,6 +1,165 @@
 mergeInto(LibraryManager.library, {
 
-  $NNState: { module: null, ready: false, loading: false },
+  $NNState: {
+    module: null, ready: false, loading: false, nnErrorCopy: 0, rlErrorCopy: 0,
+    copyPath: function (hostPtr) {
+      var value = Module.UTF8ToString(hostPtr);
+      var bytes = new TextEncoder().encode(value);
+      var ptr = NNState.module._malloc(bytes.length + 1);
+      NNState.module.HEAPU8.set(bytes, ptr);
+      NNState.module.HEAPU8[ptr + bytes.length] = 0;
+      return ptr;
+    }
+  },
+
+  nn_get_last_error__sig: 'i',
+  nn_get_last_error__deps: ['$NNState'],
+  nn_get_last_error: function () {
+    if (NNState.nnErrorCopy) Module._free(NNState.nnErrorCopy);
+    var source = NNState.module._nn_get_last_error();
+    if (!source) return 0;
+    var message = NNState.module.UTF8ToString(source);
+    var bytes = Module.lengthBytesUTF8(message) + 1;
+    NNState.nnErrorCopy = Module._malloc(bytes);
+    Module.stringToUTF8(message, NNState.nnErrorCopy, bytes);
+    return NNState.nnErrorCopy;
+  },
+
+  nn_clear_last_error__sig: 'v',
+  nn_clear_last_error__deps: ['$NNState'],
+  nn_clear_last_error: function () {
+    NNState.module._nn_clear_last_error();
+    if (NNState.nnErrorCopy) Module._free(NNState.nnErrorCopy);
+    NNState.nnErrorCopy = 0;
+  },
+
+  rl_get_last_error__sig: 'i',
+  rl_get_last_error__deps: ['$NNState'],
+  rl_get_last_error: function () {
+    if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    var source = NNState.module._rl_get_last_error();
+    if (!source) return 0;
+    var message = NNState.module.UTF8ToString(source);
+    var bytes = Module.lengthBytesUTF8(message) + 1;
+    NNState.rlErrorCopy = Module._malloc(bytes);
+    Module.stringToUTF8(message, NNState.rlErrorCopy, bytes);
+    return NNState.rlErrorCopy;
+  },
+
+  rl_clear_last_error__sig: 'v',
+  rl_clear_last_error__deps: ['$NNState'],
+  rl_clear_last_error: function () {
+    NNState.module._rl_clear_last_error();
+    if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    NNState.rlErrorCopy = 0;
+  },
+
+  rl_ppo_get_last_error__sig: 'i',
+  rl_ppo_get_last_error__deps: ['$NNState'],
+  rl_ppo_get_last_error: function () {
+    if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    var source = NNState.module._rl_ppo_get_last_error();
+    if (!source) return 0;
+    var message = NNState.module.UTF8ToString(source);
+    var bytes = Module.lengthBytesUTF8(message) + 1;
+    NNState.rlErrorCopy = Module._malloc(bytes);
+    Module.stringToUTF8(message, NNState.rlErrorCopy, bytes);
+    return NNState.rlErrorCopy;
+  },
+
+  rl_ppo_clear_last_error__sig: 'v',
+  rl_ppo_clear_last_error__deps: ['$NNState'],
+  rl_ppo_clear_last_error: function () {
+    NNState.module._rl_ppo_clear_last_error();
+    if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    NNState.rlErrorCopy = 0;
+  },
+
+  rl_ppo_create_agent__sig: 'iiiiiiiiifffffffii',
+  rl_ppo_create_agent__deps: ['$NNState'],
+  rl_ppo_create_agent: function (actor, critic, space, sizes, size_count, optimizer,
+      num_envs, rollout_steps, learning_rate, gamma, gae_lambda, clip_range,
+      value_loss_coef, entropy_coef, max_grad_norm, epochs, minibatch_size) {
+    var nativeSizes = size_count ? NNState.module._malloc(size_count * 4) : 0;
+    if (size_count) NNState.module.HEAPU32.set(Module.HEAPU32.subarray(sizes >> 2, (sizes >> 2) + size_count), nativeSizes >> 2);
+    var agent = NNState.module._rl_ppo_create_agent(actor, critic, space, nativeSizes, size_count,
+      optimizer, num_envs, rollout_steps, learning_rate, gamma, gae_lambda, clip_range,
+      value_loss_coef, entropy_coef, max_grad_norm, epochs, minibatch_size);
+    if (nativeSizes) NNState.module._free(nativeSizes);
+    return agent;
+  },
+
+  rl_ppo_free_agent__sig: 'vi',
+  rl_ppo_free_agent__deps: ['$NNState'],
+  rl_ppo_free_agent: function (agent) { NNState.module._rl_ppo_free_agent(agent); },
+
+  rl_ppo_set_training__sig: 'vii',
+  rl_ppo_set_training__deps: ['$NNState'],
+  rl_ppo_set_training: function (agent, training) { NNState.module._rl_ppo_set_training(agent, training); },
+
+  rl_ppo_get_training__sig: 'ii',
+  rl_ppo_get_training__deps: ['$NNState'],
+  rl_ppo_get_training: function (agent) { return NNState.module._rl_ppo_get_training(agent); },
+
+  rl_ppo_get_state_dim__sig: 'ii',
+  rl_ppo_get_state_dim__deps: ['$NNState'],
+  rl_ppo_get_state_dim: function (agent) { return NNState.module._rl_ppo_get_state_dim(agent); },
+
+  rl_ppo_get_action_dim__sig: 'ii',
+  rl_ppo_get_action_dim__deps: ['$NNState'],
+  rl_ppo_get_action_dim: function (agent) { return NNState.module._rl_ppo_get_action_dim(agent); },
+
+  rl_ppo_set_update_callback__sig: 'viii',
+  rl_ppo_set_update_callback__deps: ['$NNState'],
+  rl_ppo_set_update_callback: function (agent, callback, user_data) {
+    NNState.module._rl_ppo_set_update_callback(agent, callback, user_data);
+  },
+
+  rl_ppo_collect_step__sig: 'viiiii',
+  rl_ppo_collect_step__deps: ['$NNState'],
+  rl_ppo_collect_step: function (agent, states, batch, actions, log_probs, values) {
+    var stateCount = batch * NNState.module._rl_ppo_get_state_dim(agent);
+    var actionCount = batch * NNState.module._rl_ppo_get_action_dim(agent);
+    var nativeStates = NNState.module._malloc(stateCount * 4);
+    var nativeActions = NNState.module._malloc(actionCount * 4);
+    var nativeLogProbs = NNState.module._malloc(batch * 4), nativeValues = NNState.module._malloc(batch * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(states >> 2, (states >> 2) + stateCount), nativeStates >> 2);
+    NNState.module._rl_ppo_collect_step(agent, nativeStates, batch, nativeActions, nativeLogProbs, nativeValues);
+    Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeActions >> 2, (nativeActions >> 2) + actionCount), actions >> 2);
+    Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeLogProbs >> 2, (nativeLogProbs >> 2) + batch), log_probs >> 2);
+    Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeValues >> 2, (nativeValues >> 2) + batch), values >> 2);
+    NNState.module._free(nativeStates); NNState.module._free(nativeActions);
+    NNState.module._free(nativeLogProbs); NNState.module._free(nativeValues);
+  },
+
+  rl_ppo_store_transition__sig: 'viiiiiii',
+  rl_ppo_store_transition__deps: ['$NNState'],
+  rl_ppo_store_transition: function (agent, states, batch, actions, log_probs, rewards, terminals, values) {
+    var stateCount = batch * NNState.module._rl_ppo_get_state_dim(agent);
+    var actionCount = batch * NNState.module._rl_ppo_get_action_dim(agent);
+    var statePtr = NNState.module._malloc(stateCount * 4), actionPtr = NNState.module._malloc(actionCount * 4);
+    var logPtr = NNState.module._malloc(batch * 4), rewardPtr = NNState.module._malloc(batch * 4);
+    var terminalPtr = NNState.module._malloc(batch * 4), valuePtr = NNState.module._malloc(batch * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(states >> 2, (states >> 2) + stateCount), statePtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(actions >> 2, (actions >> 2) + actionCount), actionPtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(log_probs >> 2, (log_probs >> 2) + batch), logPtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(rewards >> 2, (rewards >> 2) + batch), rewardPtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(terminals >> 2, (terminals >> 2) + batch), terminalPtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(values >> 2, (values >> 2) + batch), valuePtr >> 2);
+    NNState.module._rl_ppo_store_transition(agent, statePtr, batch, actionPtr, logPtr, rewardPtr, terminalPtr, valuePtr);
+    NNState.module._free(statePtr); NNState.module._free(actionPtr); NNState.module._free(logPtr);
+    NNState.module._free(rewardPtr); NNState.module._free(terminalPtr); NNState.module._free(valuePtr);
+  },
+
+  rl_ppo_train__sig: 'viii',
+  rl_ppo_train__deps: ['$NNState'],
+  rl_ppo_train: function (agent, next_values, batch, next_terminals) {
+    var valuePtr = NNState.module._malloc(batch * 4), terminalPtr = NNState.module._malloc(batch * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(next_values >> 2, (next_values >> 2) + batch), valuePtr >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(next_terminals >> 2, (next_terminals >> 2) + batch), terminalPtr >> 2);
+    NNState.module._rl_ppo_train(agent, valuePtr, batch, terminalPtr);
+    NNState.module._free(valuePtr); NNState.module._free(terminalPtr);
+  },
 
   nn_is_ready__sig: 'i',
   nn_is_ready__deps: ['$NNState'],
@@ -67,10 +226,62 @@ mergeInto(LibraryManager.library, {
     return NNState.module._nn_get_output_dim(model);
   },
 
+  nn_model_get_internal__sig: 'ii',
+  nn_model_get_internal__deps: ['$NNState'],
+  nn_model_get_internal: function (model) {
+    return NNState.module._nn_model_get_internal(model);
+  },
+
+  nn_get_parameter_count__sig: 'ii',
+  nn_get_parameter_count__deps: ['$NNState'],
+  nn_get_parameter_count: function (model) {
+    return NNState.module._nn_get_parameter_count(model);
+  },
+
+  nn_export_parameters__sig: 'iiii',
+  nn_export_parameters__deps: ['$NNState'],
+  nn_export_parameters: function (model, out, count) {
+    var nativeOut = NNState.module._malloc(count * 4);
+    var ok = NNState.module._nn_export_parameters(model, nativeOut, count);
+    if (ok) {
+      var src = NNState.module.HEAPF32.subarray(nativeOut >> 2, (nativeOut >> 2) + count);
+      Module.HEAPF32.set(src, out >> 2);
+    }
+    NNState.module._free(nativeOut);
+    return ok;
+  },
+
+  nn_import_parameters__sig: 'iiii',
+  nn_import_parameters__deps: ['$NNState'],
+  nn_import_parameters: function (model, data, count) {
+    var nativeData = NNState.module._malloc(count * 4);
+    var src = Module.HEAPF32.subarray(data >> 2, (data >> 2) + count);
+    NNState.module.HEAPF32.set(src, nativeData >> 2);
+    var ok = NNState.module._nn_import_parameters(model, nativeData, count);
+    NNState.module._free(nativeData);
+    return ok;
+  },
+
+  nn_reset_parameters__sig: 'vi',
+  nn_reset_parameters__deps: ['$NNState'],
+  nn_reset_parameters: function (model) { NNState.module._nn_reset_parameters(model); },
+
+  nn_trainer_set_callback__sig: 'viii',
+  nn_trainer_set_callback__deps: ['$NNState'],
+  nn_trainer_set_callback: function (trainer, callback, userData) {
+    if (callback) throw new Error('Training callbacks are unavailable in Unity WebGL');
+    NNState.module._nn_trainer_set_callback(trainer, 0, 0);
+  },
+
   nn_create_trainer__sig: 'iiiii',
   nn_create_trainer__deps: ['$NNState'],
   nn_create_trainer: function (model, optimizer, loss, cfg) {
-    return NNState.module._nn_create_trainer(model, optimizer, loss, cfg);
+    var nativeCfg = NNState.module._malloc(16);
+    var src = Module.HEAPU8.subarray(cfg, cfg + 16);
+    NNState.module.HEAPU8.set(src, nativeCfg);
+    var trainer = NNState.module._nn_create_trainer(model, optimizer, loss, nativeCfg);
+    NNState.module._free(nativeCfg);
+    return trainer;
   },
 
   nn_free_trainer__sig: 'vi',
@@ -79,16 +290,27 @@ mergeInto(LibraryManager.library, {
     NNState.module._nn_free_trainer(trainer);
   },
 
-  nn_train_fit__sig: 'viiiiiii',
+  nn_train_fit__sig: 'fiiiii',
   nn_train_fit__deps: ['$NNState'],
   nn_train_fit: function (trainer, x, n_samples, x_dim, y, y_dim) {
-    NNState.module._nn_train_fit(trainer, x, n_samples, x_dim, y, y_dim);
+    var xCount = n_samples * x_dim, yCount = n_samples * y_dim;
+    var nativeX = NNState.module._malloc(xCount * 4), nativeY = NNState.module._malloc(yCount * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(x >> 2, (x >> 2) + xCount), nativeX >> 2);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(y >> 2, (y >> 2) + yCount), nativeY >> 2);
+    var loss = NNState.module._nn_train_fit(trainer, nativeX, n_samples, x_dim, nativeY, y_dim);
+    NNState.module._free(nativeX); NNState.module._free(nativeY);
+    return loss;
   },
 
   nn_predict__sig: 'viiiiii',
   nn_predict__deps: ['$NNState'],
   nn_predict: function (model, x, n_samples, x_dim, outBuf, y_dim) {
-    NNState.module._nn_predict(model, x, n_samples, x_dim, outBuf, y_dim);
+    var xCount = n_samples * x_dim, outCount = n_samples * y_dim;
+    var nativeX = NNState.module._malloc(xCount * 4), nativeOut = NNState.module._malloc(outCount * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(x >> 2, (x >> 2) + xCount), nativeX >> 2);
+    NNState.module._nn_predict(model, nativeX, n_samples, x_dim, nativeOut, y_dim);
+    Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeOut >> 2, (nativeOut >> 2) + outCount), outBuf >> 2);
+    NNState.module._free(nativeX); NNState.module._free(nativeOut);
   },
 
   // RL - QTable
@@ -131,20 +353,28 @@ mergeInto(LibraryManager.library, {
   rl_qtable_save__sig: 'iii',
   rl_qtable_save__deps: ['$NNState'],
   rl_qtable_save: function (qtable, path) {
-    return NNState.module._rl_qtable_save(qtable, path) ? 1 : 0;
+    var nativePath = NNState.copyPath(path);
+    var ok = NNState.module._rl_qtable_save(qtable, nativePath);
+    NNState.module._free(nativePath);
+    return ok ? 1 : 0;
   },
 
   rl_qtable_load__sig: 'ii',
   rl_qtable_load__deps: ['$NNState'],
   rl_qtable_load: function (path) {
-    return NNState.module._rl_qtable_load(path);
+    var nativePath = NNState.copyPath(path);
+    var table = NNState.module._rl_qtable_load(nativePath);
+    NNState.module._free(nativePath);
+    return table;
   },
 
   // RL - Agent
   rl_create_agent__sig: 'iiiiff',
   rl_create_agent__deps: ['$NNState'],
   rl_create_agent: function (states, actions, lr, gamma) {
-    return NNState.module._rl_create_agent(states, actions, lr, gamma);
+    NNState.module._rl_clear_last_error();
+    var agent = NNState.module._rl_create_agent(states, actions, lr, gamma);
+    return agent;
   },
 
   rl_free_agent__sig: 'vi',
@@ -171,6 +401,47 @@ mergeInto(LibraryManager.library, {
     NNState.module._rl_set_agent_policy(agent, policy_type, epsilon);
   },
 
+  rl_set_agent_epsilon_decay__sig: 'iidddii',
+  rl_set_agent_epsilon_decay__deps: ['$NNState'],
+  rl_set_agent_epsilon_decay: function (agent, start, minimum, rate, type, perStep) {
+    return NNState.module._rl_set_agent_epsilon_decay(agent, start, minimum, rate, type, perStep);
+  },
+
+  rl_update_agent_epsilon_step__sig: 'vi',
+  rl_update_agent_epsilon_step__deps: ['$NNState'],
+  rl_update_agent_epsilon_step: function (agent) { NNState.module._rl_update_agent_epsilon_step(agent); },
+
+  rl_update_agent_epsilon_episode__sig: 'vi',
+  rl_update_agent_epsilon_episode__deps: ['$NNState'],
+  rl_update_agent_epsilon_episode: function (agent) { NNState.module._rl_update_agent_epsilon_episode(agent); },
+
+  rl_get_agent_epsilon__sig: 'di',
+  rl_get_agent_epsilon__deps: ['$NNState'],
+  rl_get_agent_epsilon: function (agent) { return NNState.module._rl_get_agent_epsilon(agent); },
+
+  rl_reset_agent_epsilon__sig: 'vi',
+  rl_reset_agent_epsilon__deps: ['$NNState'],
+  rl_reset_agent_epsilon: function (agent) { NNState.module._rl_reset_agent_epsilon(agent); },
+
+  rl_get_agent_epsilon_decay__sig: 'iiii',
+  rl_get_agent_epsilon_decay__deps: ['$NNState'],
+  rl_get_agent_epsilon_decay: function (agent, config) {
+    var nativeConfig = NNState.module._malloc(32);
+    var ok = NNState.module._rl_get_agent_epsilon_decay(agent, nativeConfig);
+    if (ok) {
+      var values = new Float64Array(NNState.module.HEAPU8.buffer, nativeConfig, 3);
+      var fields = new Int32Array(NNState.module.HEAPU8.buffer, nativeConfig + 24, 2);
+      var output = new DataView(Module.HEAPU8.buffer);
+      output.setFloat64(config, values[0], true);
+      output.setFloat64(config + 8, values[1], true);
+      output.setFloat64(config + 16, values[2], true);
+      output.setInt32(config + 24, fields[0], true);
+      output.setInt32(config + 28, fields[1], true);
+    }
+    NNState.module._free(nativeConfig);
+    return ok;
+  },
+
   rl_get_agent_learning_rate__sig: 'fi',
   rl_get_agent_learning_rate__deps: ['$NNState'],
   rl_get_agent_learning_rate: function (agent) {
@@ -189,6 +460,18 @@ mergeInto(LibraryManager.library, {
     return NNState.module._rl_get_agent_discount_factor(agent);
   },
 
+  rl_get_agent_states__sig: 'ii',
+  rl_get_agent_states__deps: ['$NNState'],
+  rl_get_agent_states: function (agent) { return NNState.module._rl_get_agent_states(agent); },
+
+  rl_get_agent_actions__sig: 'ii',
+  rl_get_agent_actions__deps: ['$NNState'],
+  rl_get_agent_actions: function (agent) { return NNState.module._rl_get_agent_actions(agent); },
+
+  rl_clear_agent_qtable__sig: 'vi',
+  rl_clear_agent_qtable__deps: ['$NNState'],
+  rl_clear_agent_qtable: function (agent) { NNState.module._rl_clear_agent_qtable(agent); },
+
   rl_set_agent_discount_factor__sig: 'vif',
   rl_set_agent_discount_factor__deps: ['$NNState'],
   rl_set_agent_discount_factor: function (agent, gamma) {
@@ -198,7 +481,16 @@ mergeInto(LibraryManager.library, {
   rl_get_agent_qtable__sig: 'ii',
   rl_get_agent_qtable__deps: ['$NNState'],
   rl_get_agent_qtable: function (agent) {
-    return NNState.module._rl_get_agent_qtable(agent);
+    var nativeTable = NNState.module._rl_get_agent_qtable(agent);
+    if (!nativeTable) return 0;
+    var states = NNState.module._rl_get_qtable_states(nativeTable);
+    var actions = NNState.module._rl_get_qtable_actions(nativeTable);
+    var copy = NNState.module._rl_create_qtable(states, actions);
+    for (var state = 0; state < states; ++state)
+      for (var action = 0; action < actions; ++action)
+        NNState.module._rl_set_qtable(copy, state, action, NNState.module._rl_get_qtable(nativeTable, state, action));
+    NNState.module._rl_free_qtable(nativeTable);
+    return copy;
   },
 
   rl_set_agent_reward_clip__sig: 'viiff',
@@ -243,64 +535,54 @@ mergeInto(LibraryManager.library, {
     return NNState.module._rl_get_agent_average_episode_length(agent);
   },
 
-  rl_notify_agent_episode_end__sig: 'vi',
-  rl_notify_agent_episode_end__deps: ['$NNState'],
-  rl_notify_agent_episode_end: function (agent) {
-    NNState.module._rl_notify_agent_episode_end(agent);
-  },
-
-  rl_set_agent_epsilon_decay__sig: 'iidddii',
-  rl_set_agent_epsilon_decay__deps: ['$NNState'],
-  rl_set_agent_epsilon_decay: function (agent, start, min, rate, type, per_step) {
-    return NNState.module._rl_set_agent_epsilon_decay(agent, start, min, rate, type, per_step) ? 1 : 0;
-  },
-
-  rl_update_agent_epsilon_step__sig: 'vi',
-  rl_update_agent_epsilon_step__deps: ['$NNState'],
-  rl_update_agent_epsilon_step: function (agent) {
-    NNState.module._rl_update_agent_epsilon_step(agent);
-  },
-
-  rl_update_agent_epsilon_episode__sig: 'vi',
-  rl_update_agent_epsilon_episode__deps: ['$NNState'],
-  rl_update_agent_epsilon_episode: function (agent) {
-    NNState.module._rl_update_agent_epsilon_episode(agent);
-  },
-
-  rl_get_agent_epsilon__sig: 'di',
-  rl_get_agent_epsilon__deps: ['$NNState'],
-  rl_get_agent_epsilon: function (agent) {
-    return NNState.module._rl_get_agent_epsilon(agent);
-  },
-
-  rl_reset_agent_epsilon__sig: 'vi',
-  rl_reset_agent_epsilon__deps: ['$NNState'],
-  rl_reset_agent_epsilon: function (agent) {
-    NNState.module._rl_reset_agent_epsilon(agent);
-  },
-
   rl_set_agent_training__sig: 'vii',
   rl_set_agent_training__deps: ['$NNState'],
-  rl_set_agent_training: function (agent, training) {
-    NNState.module._rl_set_agent_training(agent, training);
-  },
+  rl_set_agent_training: function (agent, training) { NNState.module._rl_set_agent_training(agent, training); },
 
   rl_get_agent_training__sig: 'ii',
   rl_get_agent_training__deps: ['$NNState'],
-  rl_get_agent_training: function (agent) {
-    return NNState.module._rl_get_agent_training(agent);
+  rl_get_agent_training: function (agent) { return NNState.module._rl_get_agent_training(agent); },
+
+  rl_export_agent_qtable__sig: 'iiii',
+  rl_export_agent_qtable__deps: ['$NNState'],
+  rl_export_agent_qtable: function (agent, out, count) {
+    var nativeOut = NNState.module._malloc(count * 4);
+    var ok = NNState.module._rl_export_agent_qtable(agent, nativeOut, count);
+    if (ok) Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeOut >> 2, (nativeOut >> 2) + count), out >> 2);
+    NNState.module._free(nativeOut);
+    return ok ? 1 : 0;
   },
+
+  rl_import_agent_qtable__sig: 'iiii',
+  rl_import_agent_qtable__deps: ['$NNState'],
+  rl_import_agent_qtable: function (agent, data, count) {
+    var nativeData = NNState.module._malloc(count * 4);
+    NNState.module.HEAPF32.set(Module.HEAPF32.subarray(data >> 2, (data >> 2) + count), nativeData >> 2);
+    var ok = NNState.module._rl_import_agent_qtable(agent, nativeData, count);
+    NNState.module._free(nativeData);
+    return ok ? 1 : 0;
+  },
+
+  rl_notify_agent_episode_end__sig: 'vi',
+  rl_notify_agent_episode_end__deps: ['$NNState'],
+  rl_notify_agent_episode_end: function (agent) { NNState.module._rl_notify_agent_episode_end(agent); },
 
   rl_save_agent__sig: 'iii',
   rl_save_agent__deps: ['$NNState'],
   rl_save_agent: function (agent, path) {
-    return NNState.module._rl_save_agent(agent, path) ? 1 : 0;
+    var nativePath = NNState.copyPath(path);
+    var ok = NNState.module._rl_save_agent(agent, nativePath);
+    NNState.module._free(nativePath);
+    return ok ? 1 : 0;
   },
 
   rl_load_agent__sig: 'ii',
   rl_load_agent__deps: ['$NNState'],
   rl_load_agent: function (path) {
-    return NNState.module._rl_load_agent(path);
+    var nativePath = NNState.copyPath(path);
+    var agent = NNState.module._rl_load_agent(nativePath);
+    NNState.module._free(nativePath);
+    return agent;
   },
 
 });

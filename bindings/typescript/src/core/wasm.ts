@@ -26,6 +26,9 @@ export interface EmscriptenModuleLike {
     config: number,
   ) => number;
   _nn_free_trainer: (trainer: number) => void;
+  _nn_trainer_set_callback: (trainer: number, callback: number, userData: number) => void;
+  _nn_get_last_error: () => number;
+  _nn_clear_last_error: () => void;
   _nn_train_fit: (
     trainer: number,
     x: number,
@@ -47,6 +50,11 @@ export interface EmscriptenModuleLike {
   _rl_ppo_free_agent: (agent: number) => void;
   _rl_ppo_set_training: (agent: number, training: number) => void;
   _rl_ppo_get_training: (agent: number) => number;
+  _rl_ppo_get_state_dim: (agent: number) => number;
+  _rl_ppo_get_action_dim: (agent: number) => number;
+  _rl_ppo_get_last_error: () => number;
+  _rl_ppo_clear_last_error: () => void;
+  _rl_ppo_set_update_callback: (agent: number, callback: number, userData: number) => void;
   _rl_ppo_collect_step: (
     agent: number,
     states: number,
@@ -68,16 +76,38 @@ export interface EmscriptenModuleLike {
   _rl_ppo_train: (agent: number, nextValue: number, batchSize: number, nextTerminal: number) => void;
 
   _rl_create_agent: (states: number, actions: number, learningRate: number, discountFactor: number) => number;
+  _rl_get_last_error: () => number;
+  _rl_clear_last_error: () => void;
   _rl_free_agent: (agent: number) => void;
+  _rl_get_agent_qtable: (agent: number) => number;
+  _rl_free_qtable: (table: number) => void;
+  _rl_get_qtable: (table: number, state: number, action: number) => number;
+  _rl_set_qtable: (table: number, state: number, action: number, value: number) => void;
+  _rl_get_qtable_states: (table: number) => number;
+  _rl_get_qtable_actions: (table: number) => number;
+  _rl_reset_agent_epsilon: (agent: number) => void;
+  _rl_notify_agent_episode_end: (agent: number) => void;
   _rl_choose_agent_action: (agent: number, state: number) => number;
   _rl_update_agent: (agent: number, state: number, action: number, reward: number, nextState: number, done: number) => void;
   _rl_set_agent_policy: (agent: number, policy: number, epsilon: number) => void;
   _rl_set_agent_epsilon_decay: (agent: number, start: number, min: number, rate: number, type: number, perStep: number) => number;
+  _rl_get_agent_epsilon_decay: (agent: number, config: number) => number;
   _rl_update_agent_epsilon_step: (agent: number) => void;
   _rl_update_agent_epsilon_episode: (agent: number) => void;
   _rl_get_agent_epsilon: (agent: number) => number;
+  _rl_get_agent_learning_rate: (agent: number) => number;
+  _rl_set_agent_learning_rate: (agent: number, rate: number) => void;
+  _rl_get_agent_discount_factor: (agent: number) => number;
+  _rl_set_agent_discount_factor: (agent: number, gamma: number) => void;
+  _rl_set_agent_reward_clip: (agent: number, enabled: number, min: number, max: number) => void;
+  _rl_set_agent_reward_normalization: (agent: number, enabled: number, scale: number) => void;
   _rl_set_agent_training: (agent: number, training: number) => void;
   _rl_get_agent_training: (agent: number) => number;
+  _rl_get_agent_average_reward: (agent: number) => number;
+  _rl_get_agent_last_reward: (agent: number) => number;
+  _rl_get_agent_episode_count: (agent: number) => number;
+  _rl_get_agent_last_episode_length: (agent: number) => number;
+  _rl_get_agent_average_episode_length: (agent: number) => number;
   _rl_get_agent_states: (agent: number) => number;
   _rl_get_agent_actions: (agent: number) => number;
   _rl_export_agent_qtable: (agent: number, out: number, count: number) => number;
@@ -86,6 +116,8 @@ export interface EmscriptenModuleLike {
 
   /** Present only if nn.mjs was built with -sEXPORTED_RUNTIME_METHODS=getExceptionMessage */
   getExceptionMessage?: (excPtr: number) => string;
+  addFunction?: (fn: (...args: number[]) => void, signature: string) => number;
+  removeFunction?: (ptr: number) => void;
 
   HEAPF32: Float32Array;
   HEAPU32: Uint32Array;
@@ -153,6 +185,14 @@ export class WasmMemory {
   readArray(ptr: number, length: number): number[] {
     if (ptr === 0) return [];
     return Array.from(new Float32Array(this.mod.HEAPF32.buffer, ptr, length));
+  }
+
+  readCString(ptr: number): string {
+    if (ptr === 0) return "";
+    const heap = this.mod.HEAPU8;
+    let end = ptr;
+    while (end < heap.length && heap[end] !== 0) end++;
+    return new TextDecoder().decode(heap.subarray(ptr, end));
   }
 
   free(ptr: number): void {

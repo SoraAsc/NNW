@@ -38,6 +38,7 @@ struct NN_Trainer {
   std::unique_ptr<Optimizer> optimizer;
   std::unique_ptr<Loss> loss;
   std::unique_ptr<Trainer> impl;
+  NN_Model* model = nullptr;
   NN_TrainCallback callback = nullptr;
   void* callback_user_data = nullptr;
 };
@@ -355,6 +356,7 @@ NN_Trainer* nn_create_trainer(NN_Model* model, NNW_Optimizer opt, NNW_Loss loss,
     NN_Trainer* trainer = new NN_Trainer();
     trainer->optimizer = std::move(optimizer);
     trainer->loss = std::move(lossfn);
+    trainer->model = model;
     trainer->impl = std::make_unique<Trainer>(
       &model->impl, trainer->loss.get(), trainer->optimizer.get(), tcfg);
     return trainer;
@@ -374,8 +376,8 @@ void nn_trainer_set_callback(NN_Trainer* trainer,
   trainer->callback_user_data = user_data;
   trainer->impl->on_update([trainer](const TrainingUpdate& update) {
     if (trainer->callback)
-      trainer->callback(update.loss, update.epoch, update.step,
-                        trainer->callback_user_data);
+    trainer->callback(update.loss, update.epoch, update.step, trainer->model,
+                      trainer->callback_user_data);
   });
 }
 

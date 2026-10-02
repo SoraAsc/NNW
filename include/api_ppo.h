@@ -51,6 +51,8 @@ extern "C" {
   API void rl_ppo_free_agent(RL_PPOAgent* agent);
   API void rl_ppo_set_training(RL_PPOAgent* agent, int training);
   API int rl_ppo_get_training(const RL_PPOAgent* agent);
+  API size_t rl_ppo_get_state_dim(const RL_PPOAgent* agent);
+  API size_t rl_ppo_get_action_dim(const RL_PPOAgent* agent);
   API void rl_ppo_set_update_callback(RL_PPOAgent* agent,
                                       RL_PPOUpdateCallback callback,
                                       void* user_data);

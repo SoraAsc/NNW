@@ -11,4 +11,12 @@ namespace NNW.Core.RL
         Linear = 0,
         Exponential = 1
     }
+
+    public enum ActionSpace : int
+    {
+        Discrete = 0,
+        Continuous = 1,
+        MultiDiscrete = 2,
+        MultiBinary = 3,
+    }
 }

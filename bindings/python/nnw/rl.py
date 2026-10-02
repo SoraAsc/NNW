@@ -69,6 +69,14 @@ def _float_array(value: ArrayLike, name: str) -> np.ndarray:
 def _check_ppo_error(operation: str) -> None:
     message = _ffi.lib.rl_ppo_get_last_error()
     if message:
+        _ffi.lib.rl_ppo_clear_last_error()
+        raise NNError(f"{operation}: {message.decode('utf-8')}")
+
+
+def _check_rl_error(operation: str) -> None:
+    message = _ffi.lib.rl_get_last_error()
+    if message:
+        _ffi.lib.rl_clear_last_error()
         raise NNError(f"{operation}: {message.decode('utf-8')}")
 
 
@@ -80,6 +88,7 @@ class QTable:
         self.actions = _positive_int(actions, "actions")
         self._handle = _ffi.lib.rl_create_qtable(states, actions)
         if not self._handle:
+            _check_rl_error("Could not create Q-table")
             raise NNError("Could not create Q-table")
         self._finalizer = weakref.finalize(self, _ffi.lib.rl_free_qtable, self._handle)
 
@@ -94,13 +103,18 @@ class QTable:
 
     def get(self, state: int, action: int) -> float:
         self._check(state, action)
-        return float(_ffi.lib.rl_get_qtable(self._handle, state, action))
+        _ffi.lib.rl_clear_last_error()
+        value = float(_ffi.lib.rl_get_qtable(self._handle, state, action))
+        _check_rl_error("Could not read Q-table")
+        return value
 
     def set(self, state: int, action: int, value: float) -> None:
         self._check(state, action)
         if not np.isfinite(value):
             raise ValueError("value must be finite")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_qtable(self._handle, state, action, value)
+        _check_rl_error("Could not update Q-table")
 
     def _check(self, state: int, action: int) -> None:
         if not self._handle:
@@ -111,13 +125,17 @@ class QTable:
             raise IndexError(f"action must be in [0, {self.actions})")
 
     def save(self, path: str | Path) -> None:
+        _ffi.lib.rl_clear_last_error()
         if not _ffi.lib.rl_qtable_save(self._handle, str(path).encode()):
+            _check_rl_error("Could not save Q-table")
             raise NNError("Could not save Q-table")
 
     @classmethod
     def load(cls, path: str | Path) -> QTable:
+        _ffi.lib.rl_clear_last_error()
         handle = _ffi.lib.rl_qtable_load(str(path).encode())
         if not handle:
+            _check_rl_error("Could not load Q-table")
             raise NNError("Could not load Q-table")
         return cls._from_owned(handle)
 
@@ -146,9 +164,12 @@ class QLearningAgent:
             raise ValueError("discount_factor must be between zero and one")
         self._handle = _ffi.lib.rl_create_agent(states, actions, learning_rate, discount_factor)
         if not self._handle:
+            _check_rl_error("Could not create Q-learning agent")
             raise NNError("Could not create Q-learning agent")
         self._finalizer = weakref.finalize(self, _ffi.lib.rl_free_agent, self._handle)
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_policy(self._handle, int(PolicyType.EPSILON_GREEDY), epsilon)
+        _check_rl_error("Could not configure agent policy")
         self._epsilon_config = (epsilon, 0.0, 0.0, EpsilonDecay.LINEAR, True)
 
     @classmethod
@@ -156,23 +177,40 @@ class QLearningAgent:
         agent = cls.__new__(cls)
         agent._handle = handle
         agent._finalizer = weakref.finalize(agent, _ffi.lib.rl_free_agent, handle)
+        _ffi.lib.rl_clear_last_error()
         table = _ffi.lib.rl_get_agent_qtable(handle)
+        if not table:
+            _check_rl_error("Could not access loaded agent Q-table")
+            raise NNError("Could not access loaded agent Q-table")
         agent.states = int(_ffi.lib.rl_get_qtable_states(table))
         agent.actions = int(_ffi.lib.rl_get_qtable_actions(table))
-        agent._epsilon_config = (float(_ffi.lib.rl_get_agent_epsilon(handle)), 0.0, 0.0,
-                                 EpsilonDecay.LINEAR, True)
+        _ffi.lib.rl_free_qtable(table)
+        config = _ffi.RL_EpsilonDecayConfig()
+        if _ffi.lib.rl_get_agent_epsilon_decay(handle, ctypes.byref(config)):
+            agent._epsilon_config = (config.start, config.minimum, config.rate,
+                                     EpsilonDecay(config.type), bool(config.per_step))
+        else:
+            agent._epsilon_config = (float(_ffi.lib.rl_get_agent_epsilon(handle)), 0.0, 0.0,
+                                     EpsilonDecay.LINEAR, True)
         return agent
 
     def choose_action(self, state: int) -> int:
         self._check_state(state)
-        return int(_ffi.lib.rl_choose_agent_action(self._handle, state))
+        _ffi.lib.rl_clear_last_error()
+        action = int(_ffi.lib.rl_choose_agent_action(self._handle, state))
+        _check_rl_error("Could not choose action")
+        return action
 
     def get_qvalue(self, state: int, action: int) -> float:
         self._check_state(state)
         if not isinstance(action, int) or not 0 <= action < self.actions:
             raise IndexError(f"action must be in [0, {self.actions})")
-        table = _ffi.lib.rl_get_agent_qtable(self._handle)
-        return float(_ffi.lib.rl_get_qtable(table, state, action))
+        _ffi.lib.rl_clear_last_error()
+        values = np.empty(self.states * self.actions, dtype=np.float32)
+        if not _ffi.lib.rl_export_agent_qtable(self._handle, _ptr(values), values.size):
+            _check_rl_error("Could not export Q-table")
+            raise NNError("Could not export Q-table")
+        return float(values.reshape(self.states, self.actions)[state, action])
 
     def set_qvalue(self, state: int, action: int, value: float) -> None:
         self._check_state(state)
@@ -180,8 +218,9 @@ class QLearningAgent:
             raise IndexError(f"action must be in [0, {self.actions})")
         if not np.isfinite(value):
             raise ValueError("value must be finite")
-        table = _ffi.lib.rl_get_agent_qtable(self._handle)
-        _ffi.lib.rl_set_qtable(table, state, action, value)
+        values = self.export_qtable()
+        values[state, action] = value
+        self.import_qtable(values)
 
     def update(self, state: int, action: int, reward: float, next_state: int,
                done: bool = False) -> None:
@@ -191,7 +230,9 @@ class QLearningAgent:
             raise IndexError(f"action must be in [0, {self.actions})")
         if not np.isfinite(reward):
             raise ValueError("reward must be finite")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_update_agent(self._handle, state, action, reward, next_state, int(done))
+        _check_rl_error("Could not update Q-learning agent")
         if self.training:
             if self._epsilon_config[4]:
                 _ffi.lib.rl_update_agent_epsilon_step(self._handle)
@@ -201,7 +242,9 @@ class QLearningAgent:
     def set_policy(self, policy: PolicyType, epsilon: float = 0.1) -> None:
         if not 0 <= epsilon <= 1:
             raise ValueError("epsilon must be between zero and one")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_policy(self._handle, int(policy), epsilon)
+        _check_rl_error("Could not set agent policy")
 
     def set_epsilon_decay(self, start: float, minimum: float, rate: float,
                           decay: EpsilonDecay = EpsilonDecay.LINEAR,
@@ -210,76 +253,109 @@ class QLearningAgent:
             raise ValueError("epsilon decay values must be finite and rate non-negative")
         if not 0 <= minimum <= start <= 1:
             raise ValueError("epsilon values must satisfy 0 <= minimum <= start <= 1")
+        _ffi.lib.rl_clear_last_error()
         ok = _ffi.lib.rl_set_agent_epsilon_decay(
             self._handle, start, minimum, rate, int(decay), int(per_step))
         if not ok:
+            _check_rl_error("Could not configure epsilon decay")
             raise ValueError("Invalid epsilon decay configuration")
         self._epsilon_config = (start, minimum, rate, decay, per_step)
 
     @property
     def epsilon(self) -> float:
         self._check_state(0)
-        return float(_ffi.lib.rl_get_agent_epsilon(self._handle))
+        _ffi.lib.rl_clear_last_error()
+        value = float(_ffi.lib.rl_get_agent_epsilon(self._handle))
+        _check_rl_error("Could not read epsilon")
+        return value
 
     @property
     def training(self) -> bool:
         self._check_state(0)
-        return bool(_ffi.lib.rl_get_agent_training(self._handle))
+        _ffi.lib.rl_clear_last_error()
+        value = bool(_ffi.lib.rl_get_agent_training(self._handle))
+        _check_rl_error("Could not read training mode")
+        return value
 
     @training.setter
     def training(self, value: bool) -> None:
         self._check_state(0)
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_training(self._handle, int(value))
+        _check_rl_error("Could not set training mode")
 
     @property
     def learning_rate(self) -> float:
-        return float(_ffi.lib.rl_get_agent_learning_rate(self._handle))
+        self._check_state(0)
+        _ffi.lib.rl_clear_last_error()
+        value = float(_ffi.lib.rl_get_agent_learning_rate(self._handle))
+        _check_rl_error("Could not read learning rate")
+        return value
 
     @learning_rate.setter
     def learning_rate(self, value: float) -> None:
         if not np.isfinite(value) or value <= 0:
             raise ValueError("learning_rate must be finite and positive")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_learning_rate(self._handle, value)
+        _check_rl_error("Could not set learning rate")
 
     @property
     def discount_factor(self) -> float:
-        return float(_ffi.lib.rl_get_agent_discount_factor(self._handle))
+        self._check_state(0)
+        _ffi.lib.rl_clear_last_error()
+        value = float(_ffi.lib.rl_get_agent_discount_factor(self._handle))
+        _check_rl_error("Could not read discount factor")
+        return value
 
     @discount_factor.setter
     def discount_factor(self, value: float) -> None:
         if not np.isfinite(value) or not 0 <= value <= 1:
             raise ValueError("discount_factor must be between zero and one")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_discount_factor(self._handle, value)
+        _check_rl_error("Could not set discount factor")
 
     @property
     def telemetry(self) -> QLearningTelemetry:
         self._check_state(0)
         h = self._handle
-        return QLearningTelemetry(
+        _ffi.lib.rl_clear_last_error()
+        result = QLearningTelemetry(
             int(_ffi.lib.rl_get_agent_episode_count(h)),
             float(_ffi.lib.rl_get_agent_last_reward(h)),
             float(_ffi.lib.rl_get_agent_average_reward(h)),
             int(_ffi.lib.rl_get_agent_last_episode_length(h)),
             float(_ffi.lib.rl_get_agent_average_episode_length(h)),
         )
+        _check_rl_error("Could not read Q-learning telemetry")
+        return result
 
     def notify_episode_end(self) -> None:
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_notify_agent_episode_end(self._handle)
+        _check_rl_error("Could not finalize episode")
 
     def set_reward_clip(self, enabled: bool, minimum: float, maximum: float) -> None:
-        if minimum > maximum:
+        if not np.isfinite(minimum) or not np.isfinite(maximum) or minimum > maximum:
             raise ValueError("minimum cannot exceed maximum")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_reward_clip(self._handle, int(enabled), minimum, maximum)
+        _check_rl_error("Could not configure reward clipping")
 
     def set_reward_normalization(self, enabled: bool, scale: float) -> None:
         if scale <= 0 or not np.isfinite(scale):
             raise ValueError("scale must be finite and positive")
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_set_agent_reward_normalization(self._handle, int(enabled), scale)
+        _check_rl_error("Could not configure reward normalization")
 
     def export_qtable(self) -> np.ndarray:
         size = self.states * self.actions
         values = np.empty(size, dtype=np.float32)
+        _ffi.lib.rl_clear_last_error()
         if not _ffi.lib.rl_export_agent_qtable(self._handle, _ptr(values), size):
+            _check_rl_error("Could not export Q-table")
             raise NNError("Could not export Q-table")
         return values.reshape(self.states, self.actions)
 
@@ -287,21 +363,30 @@ class QLearningAgent:
         array = np.ascontiguousarray(values, dtype=np.float32)
         if array.size != self.states * self.actions:
             raise ValueError("Q-table dimensions do not match the agent")
+        _ffi.lib.rl_clear_last_error()
         if not _ffi.lib.rl_import_agent_qtable(self._handle, _ptr(array), array.size):
+            _check_rl_error("Could not import Q-table")
             raise NNError("Could not import Q-table")
 
     def reset(self) -> None:
+        _ffi.lib.rl_clear_last_error()
         _ffi.lib.rl_clear_agent_qtable(self._handle)
+        _check_rl_error("Could not clear Q-table")
         _ffi.lib.rl_reset_agent_epsilon(self._handle)
+        _check_rl_error("Could not reset epsilon")
 
     def save(self, path: str | Path) -> None:
+        _ffi.lib.rl_clear_last_error()
         if not _ffi.lib.rl_save_agent(self._handle, str(path).encode()):
+            _check_rl_error("Could not save Q-learning agent")
             raise NNError("Could not save Q-learning agent")
 
     @classmethod
     def load(cls, path: str | Path) -> QLearningAgent:
+        _ffi.lib.rl_clear_last_error()
         handle = _ffi.lib.rl_load_agent(str(path).encode())
         if not handle:
+            _check_rl_error("Could not load Q-learning agent")
             raise NNError("Could not load Q-learning agent")
         return cls._from_owned(handle)
 

@@ -116,10 +116,10 @@ with nnw.QLearningAgent(16, 4, learning_rate=0.1) as agent:
     print(agent.telemetry.average_reward)
 ```
 
-PPO accepts compiled actor and critic models. Call `collect_step`, interact with
-the environment, store the transitions, then call `train` after collecting the
-configured rollout. Its update callback currently reports loss and entropy
-metrics; model-state snapshots are not yet exposed by the C ABI callback.
+PPO accepts actor and critic models. Call `collect_step`, interact with the
+environment, store the transitions, then call `train` after collecting the
+configured rollout. The update callback receives policy/value losses, entropy,
+epoch and step, plus copied actor and critic inspection snapshots.
 
 ```python
 with nnw.PPOAgent(actor, critic, action_space=nnw.ActionSpace.DISCRETE,

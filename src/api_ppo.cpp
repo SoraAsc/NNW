@@ -11,6 +11,8 @@
 #include <exception>
 #include <string>
 #include <vector>
+#include <cmath>
+#include <algorithm>
 
 namespace {
 thread_local std::string g_ppo_last_error;
@@ -81,14 +83,34 @@ RL_PPOAgent* rl_ppo_create_agent(
     set_ppo_error("PPO actor and critic models are required");
     return nullptr;
   }
-  
-
-  if (num_envs == 0 || rollout_steps == 0 || epochs == 0 || minibatch_size == 0) {
-    set_ppo_error("PPO environment, rollout, epoch, and minibatch sizes must be positive");
+  if (nn_get_input_dim(actor_model) == 0 || nn_get_input_dim(actor_model) != nn_get_input_dim(critic_model) ||
+      nn_get_output_dim(actor_model) == 0 || nn_get_output_dim(critic_model) == 0) {
+    set_ppo_error("Actor and critic must have matching non-zero input dimensions and output layers");
     return nullptr;
   }
 
-  auto* agent = new RL_PPOAgent();
+  if (num_envs == 0 || rollout_steps == 0 || epochs == 0 || minibatch_size == 0 ||
+      minibatch_size > num_envs * rollout_steps) {
+    set_ppo_error("PPO environment, rollout, epoch, and minibatch sizes must be positive");
+    return nullptr;
+  }
+  if (!std::isfinite(learning_rate) || learning_rate <= 0 || !std::isfinite(gamma) ||
+      gamma < 0 || gamma > 1 || !std::isfinite(gae_lambda) || gae_lambda < 0 ||
+      gae_lambda > 1 || !std::isfinite(clip_range) || clip_range <= 0 ||
+      !std::isfinite(value_loss_coef) || value_loss_coef < 0 ||
+      !std::isfinite(entropy_coef) || entropy_coef < 0 ||
+      !std::isfinite(max_grad_norm) || max_grad_norm < 0) {
+    set_ppo_error("Invalid PPO hyperparameters");
+    return nullptr;
+  }
+  if (action_space < RL_ACTION_DISCRETE || action_space > RL_ACTION_MULTIBINARY) {
+    set_ppo_error("Unknown PPO action space");
+    return nullptr;
+  }
+
+  RL_PPOAgent* agent = nullptr;
+  try { agent = new RL_PPOAgent(); }
+  catch (const std::exception& e) { set_ppo_error(e.what()); return nullptr; }
   agent->actor_model = actor_model;
   agent->critic_model = critic_model;
   agent->state_dim = nn_get_input_dim(actor_model);
@@ -98,6 +120,7 @@ RL_PPOAgent* rl_ppo_create_agent(
   Model* actor_impl = static_cast<Model*>(nn_model_get_internal(actor_model));
   Model* critic_impl = static_cast<Model*>(nn_model_get_internal(critic_model));
   if (!actor_impl || !critic_impl) {
+    set_ppo_error("Could not access PPO actor or critic model");
     delete agent;
     return nullptr;
   }
@@ -108,18 +131,22 @@ RL_PPOAgent* rl_ppo_create_agent(
     agent->critic_optimizer = create_optimizer(
         *critic_impl, static_cast<OptimizerType>(optimizer_type), learning_rate);
   } catch (...) {
+    set_ppo_error("Could not create PPO optimizers");
     delete agent;
     return nullptr;
   }
 
   std::unique_ptr<ActionDistribution> distribution;
-  switch (action_space) {
+  try { switch (action_space) {
     case RL_ACTION_CONTINUOUS:
       distribution = make_squashed_gaussian_distribution(agent->actor_output_dim, -1.0f);
       break;
     case RL_ACTION_MULTIDISCRETE:
-      if (!action_sizes || action_sizes_count == 0) { delete agent; return nullptr; }
+      if (!action_sizes || action_sizes_count == 0) { set_ppo_error("MultiDiscrete action sizes are required"); delete agent; return nullptr; }
       agent->discrete_sizes.assign(action_sizes, action_sizes + action_sizes_count);
+      if (std::any_of(agent->discrete_sizes.begin(), agent->discrete_sizes.end(), [](size_t n) { return n == 0; })) {
+        set_ppo_error("MultiDiscrete action sizes must be positive"); delete agent; return nullptr;
+      }
       distribution = make_multi_categorical_distribution(agent->discrete_sizes);
       break;
     case RL_ACTION_MULTIBINARY:
@@ -129,13 +156,14 @@ RL_PPOAgent* rl_ppo_create_agent(
     case RL_ACTION_DISCRETE:
       distribution = make_categorical_distribution();
       break;
-  }
+  }} catch (const std::exception& e) { set_ppo_error(e.what()); delete agent; return nullptr; }
 
   try {
     agent->policy = std::make_unique<ActorCriticPolicy>(
         *actor_impl, *critic_impl, std::move(distribution), agent->actor_output_dim);
     agent->action_dim = agent->policy->action_dim();
   } catch (...) {
+    set_ppo_error("Could not create PPO actor-critic policy");
     delete agent;
     return nullptr;
   }
@@ -178,10 +206,13 @@ RL_PPOAgent* rl_ppo_create_agent(
 }
 
 void rl_ppo_free_agent(RL_PPOAgent* agent) {
+  rl_ppo_clear_last_error();
   delete agent;
 }
 
 void rl_ppo_set_training(RL_PPOAgent* agent, int training) {
+  rl_ppo_clear_last_error();
+  if (!agent || !agent->impl) { set_ppo_error("PPO agent is required"); return; }
   if (agent && agent->impl) agent->impl->set_training(training != 0);
 }
 
@@ -189,10 +220,14 @@ int rl_ppo_get_training(const RL_PPOAgent* agent) {
   return agent && agent->impl && agent->impl->is_training() ? 1 : 0;
 }
 
+size_t rl_ppo_get_state_dim(const RL_PPOAgent* agent) { return agent ? agent->state_dim : 0; }
+size_t rl_ppo_get_action_dim(const RL_PPOAgent* agent) { return agent ? agent->action_dim : 0; }
+
 void rl_ppo_set_update_callback(RL_PPOAgent* agent,
                                 RL_PPOUpdateCallback callback,
                                 void* user_data) {
-  if (!agent) return;
+  rl_ppo_clear_last_error();
+  if (!agent) { set_ppo_error("PPO agent is required"); return; }
   agent->callback = callback;
   agent->callback_user_data = user_data;
 }
@@ -207,6 +242,10 @@ void rl_ppo_collect_step(
   rl_ppo_clear_last_error();
   if (!agent || !states || batch_size == 0) {
     set_ppo_error("PPO agent, states, and positive batch size are required");
+    return;
+  }
+  if (!out_actions || !out_log_probs || !out_values) {
+    set_ppo_error("PPO output buffers are required");
     return;
   }
   

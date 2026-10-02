@@ -97,9 +97,6 @@ namespace Examples {
 
                     agent.Update(state, action, reward, nextState, done);
 
-                    // update epsilon per step
-                    agent.UpdateEpsilonStep();
-
                     episodeReward += reward;
                     state = nextState;
                     steps++;
