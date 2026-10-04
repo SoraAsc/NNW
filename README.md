@@ -28,7 +28,8 @@ cmake --build build --config Release
 The native entry point is the C-compatible API in [`include/api_nn.h`](include/api_nn.h),
 which can be used directly from C++. It covers model creation, training, prediction,
 parameter import/export, inspection, and error handling. See the
-[native API guide](docs/cpp_api.md) for the recommended lifecycle and complete examples.
+[C API guide](docs/c_api.md) for use from C and the
+[ABI guide](docs/cpp_api.md) for use from C++.
 
 For the recommended ergonomic C++ interface, use [`include/nnw/nnw.h`](include/nnw/nnw.h)
 and read the [C++ guide](docs/cpp_guide.md). The C++ facade and the C-compatible API
@@ -45,6 +46,20 @@ Run its tests with:
 ```sh
 just python-test
 ```
+
+## API guides
+
+Each binding provides language-appropriate names and resource management over
+the NNW capabilities. See the guide for the language you are using:
+
+| Language | Guide |
+| --- | --- |
+| C | [C API](docs/c_api.md) |
+| C++ | [C++ guide](docs/cpp_guide.md) and [C ABI from C++](docs/cpp_api.md) |
+| Python | [Python API](docs/python_api.md) |
+| C# | [C# API](docs/csharp_api.md) |
+| Unity | [Unity API](docs/unity_api.md) |
+| TypeScript / WebAssembly | [TypeScript API](docs/typescript_api.md) |
 
 ## WebAssembly build
 
@@ -97,7 +112,7 @@ pnpm build:full
 
 ## Examples
 
-The [`examples`](examples) directory contains native examples for supervised learning, PPO, and Q-learning. [Neural Playground](https://soraasc.github.io/NeuralPlayground/) provides interactive browser demonstrations built with NNW.
+The [`examples`](examples) directory contains native examples for supervised learning, PPO, and Q-learning. Python RL examples are documented in the [Python API guide](docs/python_api.md). [Neural Playground](https://soraasc.github.io/NeuralPlayground/) provides interactive browser demonstrations built with NNW.
 
 ## Releases
 

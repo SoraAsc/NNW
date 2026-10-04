@@ -19,16 +19,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
       - name: Install Linux build tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build python3-dev zip
+          sudo apt-get install -y build-essential cmake
 
       - name: Configure CMake
         shell: bash
@@ -126,7 +121,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 9
+          version: 11
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -229,12 +224,11 @@ jobs:
           name: native-windows-latest
           path: native_artifacts/windows
 
-      - name: Copy native libs into C# package
+      - name: Stage native libs for C# package
         run: |
-          mkdir -p bindings/c#/runtimes/win-x64/native
-          mkdir -p bindings/c#/runtimes/linux-x64/native
-          cp native_artifacts/linux/* bindings/c#/runtimes/linux-x64/native/
-          cp native_artifacts/windows/* bindings/c#/runtimes/win-x64/native/
+          mkdir -p build
+          cp native_artifacts/linux/nn.so build/nn.so
+          cp native_artifacts/windows/nn.dll build/nn.dll
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -291,7 +285,6 @@ jobs:
           rm -rf .unity-branch
           mkdir -p .unity-branch/Runtime/Plugins/WebGL
           cp -R bindings/unity/* .unity-branch/
-          cp -R bindings/c#/src/Core .unity-branch/Runtime/
           cp -R native_artifacts/linux/* .unity-branch/Runtime/Plugins/
           cp -R native_artifacts/windows/* .unity-branch/Runtime/Plugins/
           # Only copy nn.js and nn.wasm for Unity

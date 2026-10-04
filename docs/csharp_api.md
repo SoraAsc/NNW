@@ -1,0 +1,69 @@
+# Binding C#
+
+O binding C# fica em `bindings/c#` e apresenta wrappers .NET sobre a API nativa. `Model`, `Trainer`, `QTable`, `QLearningAgent` e `PPOAgent` possuem recursos nativos; use `using` para garantir a liberação determinística dos handles.
+
+## Build
+
+O projeto usa .NET 8:
+
+```sh
+dotnet build "bindings/c#/nnw.csproj"
+```
+
+Em execução, a biblioteca nativa `nn` precisa estar disponível para a plataforma atual. O projeto copia `build/nn.so` ou `build/nn.dll` quando esses arquivos existem durante o build. Consulte `NativeNNResolver` para as regras de busca.
+
+## Modelo, treino e predição
+
+```csharp
+using NNW.Core.NN;
+
+using var model = Model.Create(2);
+model.AddDense(4, Activation.TANH);
+model.AddDense(1, Activation.SIGMOID);
+
+var config = new TrainerConfig
+{
+    Epochs = 500,
+    BatchSize = 4,
+    Shuffle = true,
+    LearningRate = 0.03f,
+};
+using var trainer = Trainer.Create(model, Optimizer.ADAMW,
+    Loss.BinaryCrossEntropy, config);
+
+float[,] inputs = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
+float[,] targets = { { 0 }, { 1 }, { 1 }, { 0 } };
+float loss = trainer.Fit(inputs, targets, update =>
+    Console.WriteLine($"epoch={update.Epoch} step={update.Step} loss={update.Loss}"));
+
+float[,] predictions = model.Predict(inputs);
+```
+
+`model.Inspect()` copia arquitetura, parâmetros, gradientes, ativações e estatísticas. `ExportParameters` e `ImportParameters` transferem apenas valores treináveis; a arquitetura precisa ser criada antes e ter a mesma ordem e quantidade de parâmetros. `Save` e `Load` persistem o modelo.
+
+Gradiente, ativação e algumas estatísticas podem ainda não existir antes do treino ou de uma predição. Por isso `ParameterState.Gradient`, `Stats`, `GradientStats` e os estados de entrada/saída de `LayerState` são nullable.
+
+## Q-learning
+
+```csharp
+using NNW.Core.RL;
+
+using var agent = QLearningAgent.Create(numStates: 16, numActions: 4);
+agent.SetEpsilonDecay(1.0, 0.02, 0.0002, EpsilonDecayType.Exponential);
+
+uint action = agent.ChooseAction(state: 0);
+agent.Update(state: 0, action: action, reward: 1, next_state: 1, done: true);
+Console.WriteLine(agent.Telemetry.AverageReward);
+```
+
+`QTable` também pode ser criada separadamente. O agente expõe configuração da política, modo de treino, tratamento de recompensas, Q-table, telemetria, `NotifyEpisodeEnd`, `Reset`, `Save` e `Load`. O checkpoint guarda o estado tabular e a configuração, não o histórico de telemetria.
+
+## PPO
+
+Crie modelos actor e critic, compile-os e passe-os a `PPOAgent.Create`. O ciclo é `CollectStep` → interação com o ambiente → `StoreTransition` → `Train`, com bootstrap para os ambientes. `SetUpdateCallback` recebe losses, entropia, índices da atualização e snapshots de actor/critic. Passar `null` remove o callback.
+
+## Erros e callbacks
+
+Falhas nativas são lançadas como exceções .NET com a mensagem do canal NN, RL ou PPO apropriado. Exceções lançadas pelo callback são capturadas durante a chamada nativa e reapresentadas como falha do treino depois que o controle retorna ao managed code.
+
+Veja exemplos em `bindings/c#/src/Examples`.

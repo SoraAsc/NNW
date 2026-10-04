@@ -59,6 +59,29 @@ auto state = model.inspect_state();
 Os dois caminhos produzem o mesmo tipo `nnw::Model` e podem ser misturados com
 `nnw::Tensor` e com o Inspector.
 
+## Reinforcement learning
+
+A fachada `nnw::Model` foca na rede supervisionada. Para RL nativo, os headers
+do núcleo oferecem `QLearningAgent`, `QTable`, `ActorCriticPolicy` e `PPOAgent`.
+Essas classes usam `Tensor` e tipos do núcleo; o [guia da API C](c_api.md)
+documenta a superfície estável usada pelos bindings.
+
+```cpp
+#include <iostream>
+#include "rl/tabular/q_learning_agent.h"
+
+QLearningAgent agent(16, 4, 0.1f, 0.99f);
+const size_t action = agent.choose_action(0);
+agent.update(0, action, 1.0f, 1, true);
+std::cout << agent.get_average_reward() << '\n';
+```
+
+O estado de treino e a telemetria pertencem ao agente. Chame
+`notify_episode_end()` se o episódio terminar sem uma transição `done`. Para
+supervisionado e PPO, callbacks são síncronos; os dados de estado entregues como
+views devem ser copiados se forem usados depois do callback. A fachada lança
+exceções C++; a ABI C registra erros nos canais descritos no guia da API C.
+
 ## Formato dos dados
 
 Para treinamento supervisionado, use tensores batched:

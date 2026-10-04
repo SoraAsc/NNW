@@ -1,11 +1,25 @@
-# Python API
+# API Python
 
-The Python binding uses NumPy arrays and exposes two ways to build the same
-model. Both forms use the native NNW implementation.
+O pacote `nnw` usa NumPy para dados numéricos e chama a mesma biblioteca nativa
+que a API C. A API fluente e a API explícita constroem o mesmo tipo de modelo.
 
-## Minimal API
+## Instalação
 
-Use the fluent API when learning the library or when the model is simple:
+Compile a biblioteca nativa em um diretório que o loader Python reconhece e
+instale o pacote:
+
+```sh
+cmake -S . -B build-python -DBUILD_EXAMPLES=OFF
+cmake --build build-python --config Release
+python -m pip install -e bindings/python
+```
+
+O loader procura `nn.so` ou `nn.dll` dentro do pacote e nos diretórios
+`build-python`, `build` e `build-test` da raiz do repositório.
+
+## Construção, treino e inferência
+
+A API fluente é adequada para redes sequenciais:
 
 ```python
 import nnw
@@ -17,19 +31,13 @@ model = (
     .compile(
         optimizer=nnw.AdamW(learning_rate=0.03),
         loss=nnw.BinaryCrossEntropy(),
-        epochs=1000,
+        epochs=500,
         batch_size=4,
     )
 )
 ```
 
-Activations can be strings (`"linear"`, `"relu"`, `"sigmoid"`, `"tanh"`,
-`"softmax"`) or `nnw.Activation` values.
-
-## Detailed API
-
-The explicit form is useful when the architecture is assembled from reusable
-objects or when the model is inspected during training:
+Também é possível declarar camadas explicitamente:
 
 ```python
 model = nnw.Sequential(
@@ -41,14 +49,10 @@ model = nnw.Sequential(
 )
 ```
 
-`nnw.Sequential` and `nnw.Model` refer to the same model type. Use
-`model.close()` or a `with` block to release the native handles promptly.
-
-## Training and prediction
-
-Inputs and targets are NumPy-compatible arrays. A one-dimensional input is
-treated as one sample; training data should normally be shaped as
-`(samples, features)` and `(samples, outputs)`.
+Dados aceitam objetos compatíveis com NumPy. Treino normalmente usa formato
+`(amostras, features)` para entradas e `(amostras, saídas)` para alvos; entrada
+1-D é tratada como uma amostra. As perdas disponíveis são `nnw.MSE()` e
+`nnw.BinaryCrossEntropy()`; os otimizadores são `nnw.SGD` e `nnw.AdamW`.
 
 ```python
 history = model.fit(inputs, targets)
@@ -56,13 +60,17 @@ predictions = model.predict(inputs)
 print(history.losses)
 ```
 
-Supported optimizers are `nnw.SGD` and `nnw.AdamW`. Supported losses are
-`nnw.MSE` and `nnw.BinaryCrossEntropy`.
+Use `model.close()` ou um context manager para liberar os handles:
 
-## Training updates and inspection
+```python
+with nnw.sequential(2).dense(1, "sigmoid").compile() as model:
+    predictions = model.predict([[0, 1]])
+```
 
-Pass a callback to `fit` to receive a typed `nnw.TrainingUpdate` after each
-native training update:
+## Callback e inspeção
+
+`fit` aceita callback após cada atualização do treino. Os valores do estado são
+cópias NumPy somente para leitura:
 
 ```python
 def report(update: nnw.TrainingUpdate) -> None:
@@ -73,78 +81,74 @@ def report(update: nnw.TrainingUpdate) -> None:
 model.fit(inputs, targets, callback=report)
 ```
 
-`update.state` is a `nnw.ModelState`. It contains `LayerState` objects, which
-contain `ParameterState` objects with parameter data, gradients, shapes, names,
-and statistics. Input/output snapshots and their statistics are also available
-when the native model has produced them. Inspector arrays are read-only copies;
-changing them cannot mutate the model.
+`update.state` contém camadas, parâmetros, nomes, formas, gradientes e
+estatísticas. Entradas/saídas e alguns gradientes ou dados estatísticos podem não
+estar disponíveis antes de uma inferência ou atualização; nesses casos os campos
+correspondentes são `None`.
 
-## Saving and restoring parameters
+`export_parameters()` e `import_parameters()` copiam pesos entre modelos com a
+mesma arquitetura. Para persistir arquitetura e parâmetros, use
+`model.save(path)` e `nnw.Sequential.load(path)`.
 
-Parameters can also be copied independently when the receiving model already
-has the same architecture:
-
-```python
-parameters = model.export_parameters()
-model.import_parameters(parameters)
-```
-
-The receiving model must have the same layers and parameter order. This is
-intended for checkpoints and transfer between compatible models; a future
-checkpoint format can add architecture metadata.
-
-For a complete model checkpoint, including the Dense architecture and
-activations, use:
-
-```python
-model.save("xor.nnw")
-restored = nnw.Sequential.load("xor.nnw")
-predictions = restored.predict(inputs)
-restored.close()
-```
-
-## Reinforcement learning
-
-Python exposes the native tabular Q-learning agent and PPO agent. Q-learning
-telemetry is available as an immutable snapshot through `agent.telemetry`;
-epsilon decay can be configured per step or episode.
+## Q-learning tabular
 
 ```python
 with nnw.QLearningAgent(16, 4, learning_rate=0.1) as agent:
-    agent.set_epsilon_decay(1.0, 0.02, 0.0002, nnw.EpsilonDecay.EXPONENTIAL)
+    agent.set_epsilon_decay(
+        1.0, 0.02, 0.0002, nnw.EpsilonDecay.EXPONENTIAL,
+        per_step=False,
+    )
     action = agent.choose_action(state=0)
     agent.update(0, action, reward=1.0, next_state=1, done=True)
     print(agent.telemetry.average_reward)
 ```
 
-PPO accepts actor and critic models. Call `collect_step`, interact with the
-environment, store the transitions, then call `train` after collecting the
-configured rollout. The update callback receives policy/value losses, entropy,
-epoch and step, plus copied actor and critic inspection snapshots.
+`agent.telemetry` é um snapshot imutável que inclui contagem de episódios,
+última e média de recompensa e duração dos episódios. Use
+`notify_episode_end()` se o ambiente encerrar sem uma transição marcada como
+terminal. O agente permite configurar política, epsilon, tratamento de
+recompensas, modo de avaliação, reset e persistência. `QTable` pode ser usada
+independentemente. Os checkpoints do agente guardam a Q-table e a configuração;
+a telemetria histórica reinicia após carregar.
+
+## PPO
+
+PPO usa modelos actor e critic compilados. Em cada passo, colete ações e valores,
+interaja com o ambiente, armazene a transição e treine quando completar o rollout.
+Os arrays têm uma linha por ambiente. O callback recebe losses, entropia,
+época/passo e snapshots copiados dos modelos:
 
 ```python
-with nnw.PPOAgent(actor, critic, action_space=nnw.ActionSpace.DISCRETE,
-                  num_envs=1, rollout_steps=128, minibatch_size=32) as agent:
+with nnw.PPOAgent(
+    actor, critic,
+    action_space=nnw.ActionSpace.DISCRETE,
+    num_envs=1,
+    rollout_steps=128,
+    minibatch_size=32,
+) as agent:
     agent.set_update_callback(lambda update: print(update.policy_loss))
     actions, log_probs, values = agent.collect_step(states)
+    # Interaja com o ambiente e chame store_transition(...) para cada passo.
+    # Depois do rollout, chame train(next_values, next_terminals).
 ```
 
-## Tests and examples
+Use `agent.set_update_callback(None)` para remover o callback. Exceções do
+callback são reapresentadas após `train`; elas não atravessam diretamente a
+fronteira C.
 
-From the repository root:
+## Erros, exemplos e validação
+
+Erros nativos são convertidos para `nnw.NNError`; argumentos inválidos também
+podem gerar `ValueError`, `TypeError` ou `IndexError`. Use os gerenciadores
+de contexto ou `close()` para liberar agentes, tabelas e modelos.
+
+Exemplos estão em `bindings/python`. Para executá-los a partir da raiz:
 
 ```sh
-just python-test
 PYTHONPATH=bindings/python python3 bindings/python/and_example.py
 PYTHONPATH=bindings/python python3 bindings/python/xor_example.py
 PYTHONPATH=bindings/python python3 bindings/python/q_learning_example.py
 PYTHONPATH=bindings/python python3 bindings/python/ppo_example.py
 ```
 
-The Q-learning example reports episode telemetry and evaluates the learned
-policy with training disabled. The PPO example collects discrete-action
-rollouts and reports per-minibatch metrics plus actor/critic inspection
-snapshots from its update callback.
-
-The AND example demonstrates the minimal API. The XOR example demonstrates
-the detailed API, callbacks, inspection, and parameter restoration.
+A suíte Python pode ser iniciada com `just python-test`.
