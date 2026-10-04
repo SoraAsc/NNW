@@ -112,7 +112,7 @@ pnpm build:full
 
 ## Examples
 
-The [`examples`](examples) directory contains native examples for supervised learning, PPO, and Q-learning. Python RL examples are documented in the [Python API guide](docs/python_api.md). [Neural Playground](https://soraasc.github.io/NeuralPlayground/) provides interactive browser demonstrations built with NNW.
+The examples use the same three scenarios in the supported command-line bindings: XOR for supervised training, Q-learning in a visual five-by-five maze, and PPO training on CartPole. Run `just example python` (or `c`, `cpp`, `csharp`, or `typescript`) and select a scenario from the menu. You can pass a scenario directly, for example `just example cpp q-learning`. [Neural Playground](https://soraasc.github.io/NeuralPlayground/) provides interactive browser demonstrations built with NNW.
 
 ## Releases
 

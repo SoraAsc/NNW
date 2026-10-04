@@ -147,4 +147,6 @@ precisa ser exatamente igual. A importação não reconstrói camadas.
 - buffers de entrada e saída pertencem ao usuário;
 - ponteiros de parâmetros e gradientes pertencem ao modelo e não devem ser liberados.
 
-Para um exemplo completo, veja [`examples/api_example.cpp`](../examples/api_example.cpp).
+Os exemplos C++ compartilhados ficam em [`examples/cpp/nnw_examples.cpp`](../examples/cpp/nnw_examples.cpp).
+Execute `just example cpp` para selecionar um cenário interativamente, ou passe
+o cenário diretamente como segundo argumento, por exemplo `just example cpp ppo`.

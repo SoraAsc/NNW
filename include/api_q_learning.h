@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstddef>
+#include <stddef.h>
 #ifndef __cplusplus
 #  include <stdbool.h>
 #endif

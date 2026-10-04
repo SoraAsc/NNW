@@ -142,13 +142,11 @@ Erros nativos são convertidos para `nnw.NNError`; argumentos inválidos também
 podem gerar `ValueError`, `TypeError` ou `IndexError`. Use os gerenciadores
 de contexto ou `close()` para liberar agentes, tabelas e modelos.
 
-Exemplos estão em `bindings/python`. Para executá-los a partir da raiz:
+Os três exemplos canônicos usam o mesmo labirinto e a mesma simulação CartPole
+dos outros bindings. Execute a partir da raiz e escolha no menu:
 
 ```sh
-PYTHONPATH=bindings/python python3 bindings/python/and_example.py
-PYTHONPATH=bindings/python python3 bindings/python/xor_example.py
-PYTHONPATH=bindings/python python3 bindings/python/q_learning_example.py
-PYTHONPATH=bindings/python python3 bindings/python/ppo_example.py
+just example python
 ```
 
 A suíte Python pode ser iniciada com `just python-test`.

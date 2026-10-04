@@ -1,7 +1,6 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
-# Diretórios de build. Podem ser sobrescritos, por exemplo:
-# just native BUILD_DIR=/tmp/nnw-build
+# Build directories can be overridden, for example: just native BUILD_DIR=/tmp/nnw-build
 BUILD_DIR := "build"
 WASM_BUILD_DIR := "build-wasm"
 TEST_BUILD_DIR := "build-test"
@@ -11,23 +10,23 @@ PYTHON := PYTHON_VENV + "/bin/python"
 default:
     @just --list
 
-# Configura e compila a biblioteca nativa e os exemplos.
+# Configure and build the native library and examples.
 native:
     cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=ON -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
     cmake --build {{BUILD_DIR}} --config Release --parallel
 
-# Configura e compila somente a biblioteca nativa.
+# Configure and build only the native library.
 native-lib:
     cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON
     cmake --build {{BUILD_DIR}} --config Release --parallel
 
-# Configura, compila e executa os testes em uma build isolada.
+# Configure, build, and run the native test suite in an isolated build directory.
 test:
     cmake -S . -B {{TEST_BUILD_DIR}} -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON -DBUILD_BENCHMARKS=OFF
     cmake --build {{TEST_BUILD_DIR}} --config Release --parallel
     ctest --test-dir {{TEST_BUILD_DIR}} --output-on-failure
 
-# Compila e executa benchmarks locais do núcleo.
+# Build and run local core benchmarks.
 benchmark iterations="100":
     cmake -S . -B build-benchmark -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=ON
     cmake --build build-benchmark --config Release --parallel
@@ -36,46 +35,67 @@ benchmark iterations="100":
     ./build-benchmark/nn_training_benchmark_scalar {{iterations}}
     ./build-benchmark/nn_training_benchmark_simd {{iterations}}
 
-# Executa um exemplo já compilado. Uso: just run-example xor
-run-example example="": native
-    if [ -z "{{example}}" ]; then echo "Uso: just run-example <exemplo>"; echo; echo "Exemplos disponíveis:"; just list-examples; else ./{{BUILD_DIR}}/{{example}}; fi
+# Run examples for a supported language. Omit the scenario to choose interactively.
+example language scenario="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scenario="{{scenario}}"
+    case "{{language}}" in
+        c|cpp)
+            cmake -S . -B {{BUILD_DIR}} -DBUILD_EXAMPLES=ON -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
+            cmake --build {{BUILD_DIR}} --config Release --parallel
+            if [[ -n "$scenario" ]]; then ./{{BUILD_DIR}}/nnw_{{language}}_examples "$scenario"; else ./{{BUILD_DIR}}/nnw_{{language}}_examples; fi
+            ;;
+        python)
+            cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
+            cmake --build build-python --config Release --target nn --parallel
+            if [[ -n "$scenario" ]]; then PYTHONPATH=bindings/python python3 bindings/python/nnw_examples.py "$scenario"; else PYTHONPATH=bindings/python python3 bindings/python/nnw_examples.py; fi
+            ;;
+        csharp)
+            if [[ -n "$scenario" ]]; then dotnet run --project bindings/c# -- "$scenario"; else dotnet run --project bindings/c#; fi
+            ;;
+        typescript)
+            emcmake cmake -S . -B {{WASM_BUILD_DIR}} -DBUILD_EXAMPLES=OFF
+            cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
+            cd bindings/typescript
+            pnpm install --frozen-lockfile
+            if [[ -n "$scenario" ]]; then pnpm example "$scenario"; else pnpm example; fi
+            ;;
+        *) echo "Language must be c, cpp, python, csharp, or typescript" >&2; exit 2 ;;
+    esac
 
-# Lista os exemplos C++ disponíveis para execução.
-list-examples:
-    @find examples -maxdepth 1 -type f -name '*.cpp' -printf '%f\n' | cut -d. -f1 | sort
-
-# Configura e compila os artefatos WebAssembly.
+# Configure and build the WebAssembly artifacts.
 wasm:
     emcmake cmake -S . -B {{WASM_BUILD_DIR}} -DBUILD_EXAMPLES=OFF
     cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
 
-# Compila o pacote TypeScript usando o runtime WebAssembly existente.
+# Build the TypeScript package using the existing WebAssembly runtime.
 typescript: wasm
     cd bindings/typescript && pnpm install --frozen-lockfile && pnpm build
 
-# Compila o pacote TypeScript e copia os artefatos WebAssembly para dist.
+# Build the TypeScript package and copy WebAssembly artifacts into dist.
 typescript-full: wasm
     cd bindings/typescript && pnpm install --frozen-lockfile && pnpm build:full
 
-# Cria a virtualenv Python local, caso ainda não exista.
+# Create the local Python virtual environment if it does not exist.
 python-venv:
     if [ ! -x "{{PYTHON}}" ]; then python3 -m venv {{PYTHON_VENV}}; fi
 
-# Cria o wheel Python usando exclusivamente a virtualenv do projeto.
+# Build the Python wheel using the project's virtual environment.
 python-package: python-venv
     {{PYTHON}} -m pip install --upgrade build
     {{PYTHON}} -m build -w bindings/python
 
-# Compila a biblioteca nativa e executa os testes do binding Python.
+# Build the native library and run the Python binding tests.
 python-test:
     cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
     cmake --build build-python --config Release --target nn --parallel
     PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
 
-# Remove apenas os diretórios de build gerados pelo projeto.
+# Remove generated build directories.
 clean:
     rm -rf {{BUILD_DIR}} {{WASM_BUILD_DIR}} {{TEST_BUILD_DIR}} build-benchmark
 
-# Mostra os comandos disponíveis.
+# Show available commands.
 list:
     @just --list

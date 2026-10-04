@@ -24,7 +24,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "build:full": "pnpm build && pnpm prepare:dist",
-    "example": "pnpm prepare:dev && tsx examples/basic.ts"
+    "example": "pnpm prepare:dev && tsx examples/nnw.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.40",

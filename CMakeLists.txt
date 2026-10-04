@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(NeuralWrapper LANGUAGES CXX)
+project(NeuralWrapper LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -10,6 +10,8 @@ include(CMakePackageConfigHelpers)
 # -----------------------
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -101,12 +103,14 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
   endif()
 
   if(BUILD_EXAMPLES)
-    file(GLOB EXAMPLES_SRC CONFIGURE_DEPENDS examples/*.cpp)
-    foreach(EXAMPLE_SRC ${EXAMPLES_SRC})
-      get_filename_component(EXAMPLE_NAME ${EXAMPLE_SRC} NAME_WE)
-      add_executable(${EXAMPLE_NAME} ${EXAMPLE_SRC})
-      target_link_libraries(${EXAMPLE_NAME} PRIVATE nn)
-    endforeach()
+    add_executable(nnw_c_examples examples/c/nnw_examples.c)
+    target_link_libraries(nnw_c_examples PRIVATE nn)
+    if(UNIX)
+      target_link_libraries(nnw_c_examples PRIVATE m)
+    endif()
+
+    add_executable(nnw_cpp_examples examples/cpp/nnw_examples.cpp)
+    target_link_libraries(nnw_cpp_examples PRIVATE nn)
   endif()
 
   option(BUILD_TESTS "Build NNW tests" ON)
