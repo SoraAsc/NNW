@@ -36,9 +36,9 @@ if(EMSCRIPTEN)
     "-sWASM=1"
     "-sALLOW_MEMORY_GROWTH=1"
     "-sEXPORTED_FUNCTIONS=@${CMAKE_CURRENT_SOURCE_DIR}/exported_functions.json"
-    "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8','HEAP32','HEAPU32','ccall','cwrap','getExceptionMessage','addFunction','removeFunction']"
+    "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8','HEAP32','HEAPU32','ccall','cwrap','UTF8ToString','getExceptionMessage','addFunction','removeFunction']"
     "-sALLOW_TABLE_GROWTH=1"
-    "-sNO_DISABLE_EXCEPTION_CATCHING"
+    "-fexceptions"
     "--no-entry"
   )
 
@@ -49,7 +49,7 @@ if(EMSCRIPTEN)
     PREFIX ""
     SUFFIX ".js"
   )
-  target_compile_options(nn PRIVATE -O3)
+  target_compile_options(nn PRIVATE -O3 -fexceptions)
   target_link_options(nn PRIVATE
     ${WASM_COMMON_LINK_OPTIONS}
     "-sMODULARIZE=1"
@@ -63,7 +63,7 @@ if(EMSCRIPTEN)
     PREFIX ""
     SUFFIX ".mjs"
   )
-  target_compile_options(nn_mjs PRIVATE -O3)
+  target_compile_options(nn_mjs PRIVATE -O3 -fexceptions)
   target_link_options(nn_mjs PRIVATE
     ${WASM_COMMON_LINK_OPTIONS}
     "-sEXPORT_ES6=1"
@@ -78,6 +78,7 @@ else()
   endif()
 
   add_library(nn SHARED ${LIB_SRCS})
+  target_compile_features(nn PUBLIC cxx_std_17)
   target_include_directories(nn PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>

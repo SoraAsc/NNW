@@ -18,7 +18,8 @@ int main() {
       2, 4, 0.001f, 0.99f, 0.95f, 0.2f, 0.5f, 0.01f, 0.5f, 2, 2);
   failures += !(agent != nullptr);
   failures += !(rl_ppo_get_training(agent) == 1);
-  float states[] = {0.0f, 0.0f, 1.0f, 1.0f};
+  float states[] = {0.0f, 0.0f, 1.0f, 1.0f,
+                    1.0f, 0.0f, 0.0f, 1.0f};
   float actions[2] = {};
   float log_probs[2] = {};
   float values[2] = {};

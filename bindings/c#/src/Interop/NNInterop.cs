@@ -30,7 +30,7 @@ namespace NNW.Interop
         public static void ThrowIfError(string operation)
         {
             IntPtr ptr = nn_get_last_error();
-            if (ptr == IntPtr.Zero) return;
+            if (ptr == IntPtr.Zero || Marshal.ReadByte(ptr) == 0) return;
             string message = Marshal.PtrToStringAnsi(ptr) ?? "Unknown native error";
             nn_clear_last_error();
             throw new InvalidOperationException(operation + ": " + message);
@@ -91,7 +91,7 @@ namespace NNW.Interop
         public static extern int nn_get_layer_output_stats(IntPtr model, UIntPtr layer, out float min, out float max, out float mean, out float stddev);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        [return: MarshalAs(UnmanagedType.I1)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool nn_save_model(IntPtr model, [MarshalAs(UnmanagedType.LPStr)] string path);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
@@ -101,11 +101,11 @@ namespace NNW.Interop
         public static extern UIntPtr nn_get_parameter_count(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        [return: MarshalAs(UnmanagedType.I1)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool nn_export_parameters(IntPtr model, [Out] float[] output, UIntPtr count);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        [return: MarshalAs(UnmanagedType.I1)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool nn_import_parameters(IntPtr model, float[] values, UIntPtr count);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]

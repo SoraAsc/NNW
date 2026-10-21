@@ -190,6 +190,12 @@ class Sequential:
         for layer in layers:
             self.add(layer)
 
+    @property
+    def output_dim(self) -> int:
+        if not self._handle:
+            raise RuntimeError("Model is closed")
+        return int(_ffi.lib.nn_get_output_dim(self._handle))
+
     def add(self, layer: Dense) -> Sequential:
         if not isinstance(layer, Dense):
             raise TypeError("Sequential.add expects a Dense layer")

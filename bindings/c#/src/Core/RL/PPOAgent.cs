@@ -177,7 +177,8 @@ namespace NNW.Core.RL
 
         private static void CheckNativeError(string prefix)
         { 
-            if (RLInterop.rl_ppo_get_last_error() != IntPtr.Zero) throw NativeError(prefix); 
+            IntPtr error = RLInterop.rl_ppo_get_last_error();
+            if (error != IntPtr.Zero && Marshal.ReadByte(error) != 0) throw NativeError(prefix);
         }
 
         private void ThrowIfDisposed() 

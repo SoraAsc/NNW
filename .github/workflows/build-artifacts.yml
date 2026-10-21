@@ -164,29 +164,31 @@ jobs:
           files: artifacts/typescript/*.tgz
 
   wheel:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     needs: native
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Download native libs (Linux)
+      - name: Download native library
         uses: actions/download-artifact@v8
         with:
-          name: native-ubuntu-latest
-          path: native_artifacts/linux
-
-      - name: Download native libs (Windows)
-        uses: actions/download-artifact@v8
-        with:
-          name: native-windows-latest
-          path: native_artifacts/windows
+          name: native-${{ matrix.os }}
+          path: native_artifacts
 
       - name: Copy native libs into python package
+        shell: bash
         run: |
           mkdir -p bindings/python/nnw/libs
-          cp native_artifacts/linux/* bindings/python/nnw/libs/
-          cp native_artifacts/windows/* bindings/python/nnw/libs/
+          cp native_artifacts/nn.* bindings/python/nnw/libs/
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
 
       - name: Build python wheel
         working-directory: bindings/python
@@ -197,7 +199,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheel
+          name: wheel-${{ matrix.os }}
           path: artifacts/python/*.whl
 
       - name: Upload wheel to GitHub Release

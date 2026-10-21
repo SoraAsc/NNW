@@ -105,7 +105,7 @@ export class QTable {
   }
 
   private throwIfNativeError(operation: string): void {
-    if (this.wasm.raw._rl_get_last_error() !== 0)
+    if (this.wasm.memory.readCString(this.wasm.raw._rl_get_last_error()))
       throw QTable.nativeError(this.wasm, operation);
   }
 
@@ -474,6 +474,7 @@ export class QLearningAgent {
   }
 
   private checkNativeError(prefix: string): void {
-    if (this.wasm.raw._rl_get_last_error() !== 0) throw this.nativeError(prefix);
+    if (this.wasm.memory.readCString(this.wasm.raw._rl_get_last_error()))
+      throw this.nativeError(prefix);
   }
 }

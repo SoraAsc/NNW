@@ -23,11 +23,12 @@
     "prepare:dist": "mkdir -p dist/libs && cp ../../build-wasm/nn_esm.mjs ../../build-wasm/nn_esm.wasm dist/libs/",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "test": "node tests/integration.test.mjs",
     "build:full": "pnpm build && pnpm prepare:dist",
     "example": "pnpm prepare:dev && tsx examples/nnw.ts"
   },
   "devDependencies": {
-    "@types/node": "^20.19.40",
+    "@types/node": "^20.19.43",
     "tsx": "^4.22.4",
     "typescript": "^7.0.2"
   },

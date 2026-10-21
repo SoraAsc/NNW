@@ -160,7 +160,6 @@ async function runPpo(): Promise<void> {
       if ((update + 1) % 10 === 0)
         console.log(`training updates=${update + 1} episodes=${episodes}`);
     }
-    agent.train([0], [1]);
   } finally {
     agent.dispose();
     actor.dispose();

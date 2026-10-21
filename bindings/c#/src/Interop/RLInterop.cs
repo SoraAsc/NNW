@@ -29,12 +29,12 @@ namespace NNW.Interop
         {
             IntPtr ptr = rl_get_last_error();
             bool ppoError = false;
-            if (ptr == IntPtr.Zero)
+            if (ptr == IntPtr.Zero || Marshal.ReadByte(ptr) == 0)
             {
                 ptr = rl_ppo_get_last_error_for_error_check();
-                ppoError = ptr != IntPtr.Zero;
+                ppoError = ptr != IntPtr.Zero && Marshal.ReadByte(ptr) != 0;
             }
-            if (ptr == IntPtr.Zero) return;
+            if (ptr == IntPtr.Zero || Marshal.ReadByte(ptr) == 0) return;
             string message = Marshal.PtrToStringAnsi(ptr) ?? "Unknown RL error";
             if (ppoError) rl_ppo_clear_last_error_for_error_check(); else rl_clear_last_error();
             throw new InvalidOperationException(operation + ": " + message);

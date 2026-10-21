@@ -147,20 +147,22 @@ export class NeuralNetwork {
           data,
           gradient: gradient?.data ?? null,
           shape: item?.shape ?? [],
-          stats: this.readStats((out) => raw._nn_get_layer_parameter_stats(this.handle, layer, parameter, out), data.length),
-          gradientStats: gradient ? this.readStats((out) => raw._nn_get_layer_gradient_stats(this.handle, layer, parameter, out), gradient.data.length) : null,
+          stats: this.readStats((min, max, mean, stddev) => raw._nn_get_layer_parameter_stats(this.handle, layer, parameter, min, max, mean, stddev), data.length),
+          gradientStats: gradient ? this.readStats((min, max, mean, stddev) => raw._nn_get_layer_gradient_stats(this.handle, layer, parameter, min, max, mean, stddev), gradient.data.length) : null,
         };
         totalParameters += data.length;
         parameters.push(parameterState);
       }
+      const input = this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_input_data(this.handle, layer, count, shape, capacity, rank));
+      const output = this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_output_data(this.handle, layer, count, shape, capacity, rank));
       layers.push({
         name: this.readName((out, capacity) => raw._nn_get_layer_name(this.handle, layer, out, capacity)),
         description: this.readName((out, capacity) => raw._nn_get_layer_description(this.handle, layer, out, capacity)),
         parameters,
-        input: this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_input_data(this.handle, layer, count, shape, capacity, rank)),
-        output: this.readTensor((count, shape, capacity, rank) => raw._nn_get_layer_output_data(this.handle, layer, count, shape, capacity, rank)),
-        inputStats: this.readStats((out) => raw._nn_get_layer_input_stats(this.handle, layer, out)),
-        outputStats: this.readStats((out) => raw._nn_get_layer_output_stats(this.handle, layer, out)),
+        input,
+        output,
+        inputStats: input ? this.readStats((min, max, mean, stddev) => raw._nn_get_layer_input_stats(this.handle, layer, min, max, mean, stddev), input.data.length) : null,
+        outputStats: output ? this.readStats((min, max, mean, stddev) => raw._nn_get_layer_output_stats(this.handle, layer, min, max, mean, stddev), output.data.length) : null,
       });
     }
     return { layers, totalParameters };
@@ -240,10 +242,10 @@ export class NeuralNetwork {
     } finally { this.wasm.memory.free(ptr); }
   }
 
-  private readStats(read: (output: number) => number, count = 0): TensorStats | null {
+  private readStats(read: (min: number, max: number, mean: number, stddev: number) => number, count = 0): TensorStats | null {
     const ptr = this.wasm.memory.allocOutput(4);
     try {
-      if (!read(ptr)) return null;
+      if (!read(ptr, ptr + 4, ptr + 8, ptr + 12)) return null;
       const values = new Float32Array(this.wasm.raw.HEAPF32.buffer, ptr, 4);
       return { count, min: values[0]!, max: values[1]!, mean: values[2]!, stddev: values[3]! };
     } finally { this.wasm.memory.free(ptr); }
@@ -277,7 +279,8 @@ export class NeuralNetwork {
   }
 
   private throwIfNativeError(prefix: string): void {
-    if (this.wasm.raw._nn_get_last_error()) throw this.nativeError(prefix);
+    const errorPtr = this.wasm.raw._nn_get_last_error();
+    if (this.wasm.memory.readCString(errorPtr)) throw this.nativeError(prefix);
   }
 
   /** Frees the underlying wasm model. Safe to call more than once. */
@@ -325,6 +328,11 @@ export class NeuralNetworkTrainer {
     } finally {
       wasm.memory.free(ptr);
     }
+    if (!this.handle) {
+      const message = wasm.memory.readCString(wasm.raw._nn_get_last_error());
+      wasm.raw._nn_clear_last_error();
+      throw new Error(`Could not create trainer: ${message || "unknown native error"}`);
+    }
   }
 
   /** Trains one epoch and returns the average MSE loss. */
@@ -365,8 +373,8 @@ export class NeuralNetworkTrainer {
       ),
       );
       const errorPtr = this.wasm.raw._nn_get_last_error();
-      if (errorPtr !== 0) {
-        const message = this.wasm.memory.readCString(errorPtr);
+      const message = this.wasm.memory.readCString(errorPtr);
+      if (message) {
         this.wasm.raw._nn_clear_last_error();
         throw new Error(`Could not train model: ${message}`);
       }

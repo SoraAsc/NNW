@@ -108,9 +108,11 @@ lib.rl_clear_last_error.restype = None
 lib.rl_create_qtable.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
 lib.rl_create_qtable.restype = ctypes.c_void_p
 lib.rl_free_qtable.argtypes = [ctypes.c_void_p]
+lib.rl_free_qtable.restype = None
 lib.rl_get_qtable.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
 lib.rl_get_qtable.restype = ctypes.c_float
 lib.rl_set_qtable.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_float]
+lib.rl_set_qtable.restype = None
 lib.rl_get_qtable_states.argtypes = [ctypes.c_void_p]
 lib.rl_get_qtable_states.restype = ctypes.c_size_t
 lib.rl_get_qtable_actions.argtypes = [ctypes.c_void_p]
@@ -118,11 +120,14 @@ lib.rl_get_qtable_actions.restype = ctypes.c_size_t
 lib.rl_create_agent.argtypes = [ctypes.c_size_t, ctypes.c_size_t, ctypes.c_float, ctypes.c_float]
 lib.rl_create_agent.restype = ctypes.c_void_p
 lib.rl_free_agent.argtypes = [ctypes.c_void_p]
+lib.rl_free_agent.restype = None
 lib.rl_choose_agent_action.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 lib.rl_choose_agent_action.restype = ctypes.c_size_t
 lib.rl_update_agent.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
                                 ctypes.c_float, ctypes.c_size_t, ctypes.c_int]
+lib.rl_update_agent.restype = None
 lib.rl_set_agent_policy.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
+lib.rl_set_agent_policy.restype = None
 lib.rl_set_agent_epsilon_decay.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double,
                                            ctypes.c_double, ctypes.c_int, ctypes.c_int]
 lib.rl_set_agent_epsilon_decay.restype = ctypes.c_bool
@@ -139,22 +144,31 @@ for _name, _result in (("rl_update_agent_epsilon_step", None),
 lib.rl_get_agent_epsilon.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_epsilon.restype = ctypes.c_double
 lib.rl_set_agent_training.argtypes = [ctypes.c_void_p, ctypes.c_int]
+lib.rl_set_agent_training.restype = None
 lib.rl_get_agent_training.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_training.restype = ctypes.c_int
 lib.rl_get_agent_learning_rate.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_learning_rate.restype = ctypes.c_float
 lib.rl_set_agent_learning_rate.argtypes = [ctypes.c_void_p, ctypes.c_float]
+lib.rl_set_agent_learning_rate.restype = None
 lib.rl_get_agent_discount_factor.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_discount_factor.restype = ctypes.c_float
 lib.rl_set_agent_discount_factor.argtypes = [ctypes.c_void_p, ctypes.c_float]
+lib.rl_set_agent_discount_factor.restype = None
 lib.rl_get_agent_qtable.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_qtable.restype = ctypes.c_void_p
+lib.rl_get_agent_states.argtypes = [ctypes.c_void_p]
+lib.rl_get_agent_states.restype = ctypes.c_size_t
+lib.rl_get_agent_actions.argtypes = [ctypes.c_void_p]
+lib.rl_get_agent_actions.restype = ctypes.c_size_t
 lib.rl_export_agent_qtable.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t]
 lib.rl_export_agent_qtable.restype = ctypes.c_bool
 lib.rl_import_agent_qtable.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t]
 lib.rl_import_agent_qtable.restype = ctypes.c_bool
 lib.rl_set_agent_reward_clip.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float, ctypes.c_float]
+lib.rl_set_agent_reward_clip.restype = None
 lib.rl_set_agent_reward_normalization.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
+lib.rl_set_agent_reward_normalization.restype = None
 lib.rl_get_agent_average_reward.argtypes = [ctypes.c_void_p]
 lib.rl_get_agent_average_reward.restype = ctypes.c_double
 lib.rl_get_agent_last_reward.argtypes = [ctypes.c_void_p]
@@ -193,21 +207,27 @@ lib.rl_ppo_create_agent.argtypes = [
 ]
 lib.rl_ppo_create_agent.restype = ctypes.c_void_p
 lib.rl_ppo_free_agent.argtypes = [ctypes.c_void_p]
+lib.rl_ppo_free_agent.restype = None
 lib.rl_ppo_set_training.argtypes = [ctypes.c_void_p, ctypes.c_int]
+lib.rl_ppo_set_training.restype = None
 lib.rl_ppo_get_training.argtypes = [ctypes.c_void_p]
 lib.rl_ppo_get_training.restype = ctypes.c_int
 lib.rl_ppo_set_update_callback.argtypes = [ctypes.c_void_p, PPOUpdateCallback, ctypes.c_void_p]
+lib.rl_ppo_set_update_callback.restype = None
 lib.rl_ppo_collect_step.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
                                     ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
                                     ctypes.POINTER(ctypes.c_float)]
+lib.rl_ppo_collect_step.restype = None
 lib.rl_ppo_store_transition.argtypes = [
     ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
     ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
     ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
     ctypes.POINTER(ctypes.c_float),
 ]
+lib.rl_ppo_store_transition.restype = None
 lib.rl_ppo_train.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
                              ctypes.POINTER(ctypes.c_float)]
+lib.rl_ppo_train.restype = None
 
 lib.nn_create_trainer.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(NN_TrainerConfig)]
 lib.nn_create_trainer.restype = ctypes.c_void_p

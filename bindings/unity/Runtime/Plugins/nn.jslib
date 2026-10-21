@@ -29,7 +29,9 @@ mergeInto(LibraryManager.library, {
       setter(nativeHandle, bridge, 0);
     },
     copyPath: function (hostPtr) {
-      var value = Module.UTF8ToString(hostPtr);
+      var end = hostPtr;
+      while (Module.HEAPU8[end]) ++end;
+      var value = new TextDecoder().decode(Module.HEAPU8.subarray(hostPtr, end));
       var bytes = new TextEncoder().encode(value);
       var ptr = NNState.module._malloc(bytes.length + 1);
       NNState.module.HEAPU8.set(bytes, ptr);
@@ -55,10 +57,15 @@ mergeInto(LibraryManager.library, {
       NNState.module._free(countPtr); NNState.module._free(shapePtr); NNState.module._free(rankPtr);
       return dataPtr ? NNState.tensorCopy : 0;
     },
-    copyStatsResult: function (symbol, args, output) {
+    copyStatsResult: function (symbol, args, min, max, mean, stddev) {
       var nativeOut = NNState.module._malloc(16);
-      var ok = NNState.module['_' + symbol.slice(1)].apply(null, args.concat([nativeOut]));
-      if (ok) Module.HEAPF32.set(NNState.module.HEAPF32.subarray(nativeOut >> 2, (nativeOut >> 2) + 4), output >> 2);
+      var ok = NNState.module['_' + symbol.slice(1)].apply(null, args.concat([nativeOut, nativeOut + 4, nativeOut + 8, nativeOut + 12]));
+      if (ok) {
+        Module.HEAPF32[min >> 2] = NNState.module.HEAPF32[nativeOut >> 2];
+        Module.HEAPF32[max >> 2] = NNState.module.HEAPF32[(nativeOut + 4) >> 2];
+        Module.HEAPF32[mean >> 2] = NNState.module.HEAPF32[(nativeOut + 8) >> 2];
+        Module.HEAPF32[stddev >> 2] = NNState.module.HEAPF32[(nativeOut + 12) >> 2];
+      }
       NNState.module._free(nativeOut);
       return ok;
     }
@@ -68,12 +75,14 @@ mergeInto(LibraryManager.library, {
   nn_get_last_error__deps: ['$NNState'],
   nn_get_last_error: function () {
     if (NNState.nnErrorCopy) Module._free(NNState.nnErrorCopy);
+    NNState.nnErrorCopy = 0;
     var source = NNState.module._nn_get_last_error();
     if (!source) return 0;
     var message = NNState.module.UTF8ToString(source);
-    var bytes = Module.lengthBytesUTF8(message) + 1;
-    NNState.nnErrorCopy = Module._malloc(bytes);
-    Module.stringToUTF8(message, NNState.nnErrorCopy, bytes);
+    var bytes = new TextEncoder().encode(message);
+    NNState.nnErrorCopy = Module._malloc(bytes.length + 1);
+    Module.HEAPU8.set(bytes, NNState.nnErrorCopy);
+    Module.HEAPU8[NNState.nnErrorCopy + bytes.length] = 0;
     return NNState.nnErrorCopy;
   },
 
@@ -89,12 +98,14 @@ mergeInto(LibraryManager.library, {
   rl_get_last_error__deps: ['$NNState'],
   rl_get_last_error: function () {
     if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    NNState.rlErrorCopy = 0;
     var source = NNState.module._rl_get_last_error();
     if (!source) return 0;
     var message = NNState.module.UTF8ToString(source);
-    var bytes = Module.lengthBytesUTF8(message) + 1;
-    NNState.rlErrorCopy = Module._malloc(bytes);
-    Module.stringToUTF8(message, NNState.rlErrorCopy, bytes);
+    var bytes = new TextEncoder().encode(message);
+    NNState.rlErrorCopy = Module._malloc(bytes.length + 1);
+    Module.HEAPU8.set(bytes, NNState.rlErrorCopy);
+    Module.HEAPU8[NNState.rlErrorCopy + bytes.length] = 0;
     return NNState.rlErrorCopy;
   },
 
@@ -110,12 +121,14 @@ mergeInto(LibraryManager.library, {
   rl_ppo_get_last_error__deps: ['$NNState'],
   rl_ppo_get_last_error: function () {
     if (NNState.rlErrorCopy) Module._free(NNState.rlErrorCopy);
+    NNState.rlErrorCopy = 0;
     var source = NNState.module._rl_ppo_get_last_error();
     if (!source) return 0;
     var message = NNState.module.UTF8ToString(source);
-    var bytes = Module.lengthBytesUTF8(message) + 1;
-    NNState.rlErrorCopy = Module._malloc(bytes);
-    Module.stringToUTF8(message, NNState.rlErrorCopy, bytes);
+    var bytes = new TextEncoder().encode(message);
+    NNState.rlErrorCopy = Module._malloc(bytes.length + 1);
+    Module.HEAPU8.set(bytes, NNState.rlErrorCopy);
+    Module.HEAPU8[NNState.rlErrorCopy + bytes.length] = 0;
     return NNState.rlErrorCopy;
   },
 
@@ -172,7 +185,7 @@ mergeInto(LibraryManager.library, {
       NNState.module._rl_ppo_set_update_callback, agent);
   },
 
-  rl_ppo_collect_step__sig: 'viiiii',
+  rl_ppo_collect_step__sig: 'viiiiii',
   rl_ppo_collect_step__deps: ['$NNState'],
   rl_ppo_collect_step: function (agent, states, batch, actions, log_probs, values) {
     var stateCount = batch * NNState.module._rl_ppo_get_state_dim(agent);
@@ -189,7 +202,7 @@ mergeInto(LibraryManager.library, {
     NNState.module._free(nativeLogProbs); NNState.module._free(nativeValues);
   },
 
-  rl_ppo_store_transition__sig: 'viiiiiii',
+  rl_ppo_store_transition__sig: 'viiiiiiii',
   rl_ppo_store_transition__deps: ['$NNState'],
   rl_ppo_store_transition: function (agent, states, batch, actions, log_probs, rewards, terminals, values) {
     var stateCount = batch * NNState.module._rl_ppo_get_state_dim(agent);
@@ -208,7 +221,7 @@ mergeInto(LibraryManager.library, {
     NNState.module._free(rewardPtr); NNState.module._free(terminalPtr); NNState.module._free(valuePtr);
   },
 
-  rl_ppo_train__sig: 'viii',
+  rl_ppo_train__sig: 'viiii',
   rl_ppo_train__deps: ['$NNState'],
   rl_ppo_train: function (agent, next_values, batch, next_terminals) {
     var valuePtr = NNState.module._malloc(batch * 4), terminalPtr = NNState.module._malloc(batch * 4);
@@ -295,7 +308,7 @@ mergeInto(LibraryManager.library, {
   nn_get_layer_tensor_count__deps: ['$NNState'],
   nn_get_layer_tensor_count: function (model, layer) { return NNState.module._nn_get_layer_tensor_count(model, layer); },
 
-  nn_get_layer_name__sig: 'iiii',
+  nn_get_layer_name__sig: 'iiiii',
   nn_get_layer_name__deps: ['$NNState'],
   nn_get_layer_name: function (model, layer, output, capacity) {
     var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
@@ -304,7 +317,7 @@ mergeInto(LibraryManager.library, {
     return required;
   },
 
-  nn_get_layer_description__sig: 'iiii',
+  nn_get_layer_description__sig: 'iiiii',
   nn_get_layer_description__deps: ['$NNState'],
   nn_get_layer_description: function (model, layer, output, capacity) {
     var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
@@ -313,7 +326,7 @@ mergeInto(LibraryManager.library, {
     return required;
   },
 
-  nn_get_layer_parameter_name__sig: 'iiiii',
+  nn_get_layer_parameter_name__sig: 'iiiiii',
   nn_get_layer_parameter_name__deps: ['$NNState'],
   nn_get_layer_parameter_name: function (model, layer, parameter, output, capacity) {
     var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
@@ -322,7 +335,7 @@ mergeInto(LibraryManager.library, {
     return required;
   },
 
-  nn_get_layer_gradient_name__sig: 'iiiii',
+  nn_get_layer_gradient_name__sig: 'iiiiii',
   nn_get_layer_gradient_name__deps: ['$NNState'],
   nn_get_layer_gradient_name: function (model, layer, gradient, output, capacity) {
     var nativeOut = capacity ? NNState.module._malloc(capacity) : 0;
@@ -355,28 +368,28 @@ mergeInto(LibraryManager.library, {
     return NNState.copyTensorResult('_nn_get_layer_output_data', [model, layer], count, shape, capacity, rank);
   },
 
-  nn_get_layer_parameter_stats__sig: 'iiiiiii',
+  nn_get_layer_parameter_stats__sig: 'iiiiiiii',
   nn_get_layer_parameter_stats__deps: ['$NNState'],
-  nn_get_layer_parameter_stats: function (model, layer, parameter, output) {
-    return NNState.copyStatsResult('_nn_get_layer_parameter_stats', [model, layer, parameter], output);
+  nn_get_layer_parameter_stats: function (model, layer, parameter, min, max, mean, stddev) {
+    return NNState.copyStatsResult('_nn_get_layer_parameter_stats', [model, layer, parameter], min, max, mean, stddev);
   },
 
-  nn_get_layer_gradient_stats__sig: 'iiiiiii',
+  nn_get_layer_gradient_stats__sig: 'iiiiiiii',
   nn_get_layer_gradient_stats__deps: ['$NNState'],
-  nn_get_layer_gradient_stats: function (model, layer, gradient, output) {
-    return NNState.copyStatsResult('_nn_get_layer_gradient_stats', [model, layer, gradient], output);
+  nn_get_layer_gradient_stats: function (model, layer, gradient, min, max, mean, stddev) {
+    return NNState.copyStatsResult('_nn_get_layer_gradient_stats', [model, layer, gradient], min, max, mean, stddev);
   },
 
-  nn_get_layer_input_stats__sig: 'iiiiii',
+  nn_get_layer_input_stats__sig: 'iiiiiii',
   nn_get_layer_input_stats__deps: ['$NNState'],
-  nn_get_layer_input_stats: function (model, layer, output) {
-    return NNState.copyStatsResult('_nn_get_layer_input_stats', [model, layer], output);
+  nn_get_layer_input_stats: function (model, layer, min, max, mean, stddev) {
+    return NNState.copyStatsResult('_nn_get_layer_input_stats', [model, layer], min, max, mean, stddev);
   },
 
-  nn_get_layer_output_stats__sig: 'iiiiii',
+  nn_get_layer_output_stats__sig: 'iiiiiii',
   nn_get_layer_output_stats__deps: ['$NNState'],
-  nn_get_layer_output_stats: function (model, layer, output) {
-    return NNState.copyStatsResult('_nn_get_layer_output_stats', [model, layer], output);
+  nn_get_layer_output_stats: function (model, layer, min, max, mean, stddev) {
+    return NNState.copyStatsResult('_nn_get_layer_output_stats', [model, layer], min, max, mean, stddev);
   },
 
   nn_model_get_internal__sig: 'ii',
@@ -463,7 +476,7 @@ mergeInto(LibraryManager.library, {
     NNState.module._nn_free_trainer(trainer);
   },
 
-  nn_train_fit__sig: 'fiiiii',
+  nn_train_fit__sig: 'fiiiiii',
   nn_train_fit__deps: ['$NNState'],
   nn_train_fit: function (trainer, x, n_samples, x_dim, y, y_dim) {
     var xCount = n_samples * x_dim, yCount = n_samples * y_dim;
@@ -505,7 +518,7 @@ mergeInto(LibraryManager.library, {
     return NNState.module._rl_get_qtable(qtable, state, action);
   },
 
-  rl_set_qtable__sig: 'viiii',
+  rl_set_qtable__sig: 'viiif',
   rl_set_qtable__deps: ['$NNState'],
   rl_set_qtable: function (qtable, state, action, value) {
     NNState.module._rl_set_qtable(qtable, state, action, value);
@@ -542,7 +555,7 @@ mergeInto(LibraryManager.library, {
   },
 
   // RL - Agent
-  rl_create_agent__sig: 'iiiiff',
+  rl_create_agent__sig: 'iiiff',
   rl_create_agent__deps: ['$NNState'],
   rl_create_agent: function (states, actions, lr, gamma) {
     NNState.module._rl_clear_last_error();
@@ -596,7 +609,7 @@ mergeInto(LibraryManager.library, {
   rl_reset_agent_epsilon__deps: ['$NNState'],
   rl_reset_agent_epsilon: function (agent) { NNState.module._rl_reset_agent_epsilon(agent); },
 
-  rl_get_agent_epsilon_decay__sig: 'iiii',
+  rl_get_agent_epsilon_decay__sig: 'iii',
   rl_get_agent_epsilon_decay__deps: ['$NNState'],
   rl_get_agent_epsilon_decay: function (agent, config) {
     var nativeConfig = NNState.module._malloc(32);

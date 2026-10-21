@@ -52,6 +52,10 @@ namespace NNW.Core.NN
         public float Fit(float[,] X, float[,] Y, Action<TrainingUpdate>? callback = null)
         {
             ThrowIfDisposed();
+            if (X == null) throw new ArgumentNullException(nameof(X));
+            if (Y == null) throw new ArgumentNullException(nameof(Y));
+            if (X.GetLength(0) != Y.GetLength(0))
+                throw new ArgumentException("Inputs and targets must have the same number of samples", nameof(Y));
 
             uint nSamples = (uint)X.GetLength(0);
             uint xDim = (uint)X.GetLength(1);

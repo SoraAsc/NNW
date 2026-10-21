@@ -293,7 +293,7 @@ export class PPOAgent {
   }
 
   private throwIfNativeError(operation: string): void {
-    if (this.wasm.raw._rl_ppo_get_last_error() !== 0)
+    if (this.wasm.memory.readCString(this.wasm.raw._rl_ppo_get_last_error()))
       throw this.nativeError(operation);
   }
 

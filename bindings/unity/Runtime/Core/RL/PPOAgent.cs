@@ -183,7 +183,10 @@ namespace NNW.Core.RL
             return new InvalidOperationException(prefix + ": " + message);
         }
         private static void CheckNativeError(string prefix)
-        { if (RLInterop.rl_ppo_get_last_error() != IntPtr.Zero) throw NativeError(prefix); }
+        {
+            IntPtr error = RLInterop.rl_ppo_get_last_error();
+            if (error != IntPtr.Zero && Marshal.ReadByte(error) != 0) throw NativeError(prefix);
+        }
         private void ThrowIfDisposed() { if (disposed) throw new ObjectDisposedException("PPOAgent"); }
         private void ReleaseModelRefs()
         { if (actorRef) { actor.NativeHandle.DangerousRelease(); actorRef = false; } if (criticRef) { critic.NativeHandle.DangerousRelease(); criticRef = false; } }

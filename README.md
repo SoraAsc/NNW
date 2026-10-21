@@ -117,3 +117,15 @@ The examples use the same three scenarios in the supported command-line bindings
 ## Releases
 
 Tags matching `v*` trigger the release workflow, which builds native libraries, WebAssembly artifacts, the TypeScript package, Python wheel, C# package, and Unity package.
+
+## Verification
+
+Run `just test`, `just python-test`, `just csharp-test`, and `just typescript-test`
+to check the core and bindings. The C# command also tests the Unity runtime
+sources outside the Editor; the TypeScript command also checks the Unity WebGL
+bridge against the public C ABI and a real WASM runtime. These checks run on
+pushes and pull requests through the verification workflow.
+
+Use `just python-package` to build a wheel with the native runtime included.
+Python wheels are platform-specific and do not depend on the CPython ABI.
+See [verification notes](docs/verification.md) for coverage and limitations.

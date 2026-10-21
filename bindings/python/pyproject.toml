@@ -14,7 +14,7 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["nnw"]
+include = ["nnw", "nnw.libs"]
 
 [tool.setuptools.package-data]
 nnw = ["libs/*.dll", "libs/*.so"]

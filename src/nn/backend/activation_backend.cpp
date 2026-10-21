@@ -1,4 +1,5 @@
 #include "nn/backend/activation_backend.h"
+#include <algorithm>
 #include <cmath>
 
 #include "simd_utils.h"

@@ -55,7 +55,7 @@ example language scenario="":
             if [[ -n "$scenario" ]]; then dotnet run --project bindings/c# -- "$scenario"; else dotnet run --project bindings/c#; fi
             ;;
         typescript)
-            emcmake cmake -S . -B {{WASM_BUILD_DIR}} -DBUILD_EXAMPLES=OFF
+            emcmake cmake -S . -B {{WASM_BUILD_DIR}}
             cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
             cd bindings/typescript
             pnpm install --frozen-lockfile
@@ -66,7 +66,7 @@ example language scenario="":
 
 # Configure and build the WebAssembly artifacts.
 wasm:
-    emcmake cmake -S . -B {{WASM_BUILD_DIR}} -DBUILD_EXAMPLES=OFF
+    emcmake cmake -S . -B {{WASM_BUILD_DIR}}
     cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
 
 # Build the TypeScript package using the existing WebAssembly runtime.
@@ -82,7 +82,9 @@ python-venv:
     if [ ! -x "{{PYTHON}}" ]; then python3 -m venv {{PYTHON_VENV}}; fi
 
 # Build the Python wheel using the project's virtual environment.
-python-package: python-venv
+python-package: python-venv native-lib
+    mkdir -p bindings/python/nnw/libs
+    find {{BUILD_DIR}} -maxdepth 3 -type f \( -name nn.so -o -name nn.dll \) -exec cp {} bindings/python/nnw/libs/ \;
     {{PYTHON}} -m pip install --upgrade build
     {{PYTHON}} -m build -w bindings/python
 
@@ -91,6 +93,16 @@ python-test:
     cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
     cmake --build build-python --config Release --target nn --parallel
     PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
+
+# Run TypeScript integration and Unity WebGL bridge checks against fresh WASM.
+typescript-test: typescript-full
+    cd bindings/typescript && pnpm test
+    NNW_WASM_DIR={{WASM_BUILD_DIR}} node tests/bindings/unity-webgl.test.mjs
+
+# Exercise C# and Unity runtime bindings against the native library.
+csharp-test: native-lib
+    LD_LIBRARY_PATH="$(pwd)/{{BUILD_DIR}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet run --project tests/bindings/csharp/Bindings.csproj
+    LD_LIBRARY_PATH="$(pwd)/{{BUILD_DIR}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet run --project tests/bindings/unity/UnityBindings.csproj
 
 # Remove generated build directories.
 clean:

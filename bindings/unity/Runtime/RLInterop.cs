@@ -28,12 +28,12 @@ namespace NNW.Interop
         {
             IntPtr ptr = rl_get_last_error();
             bool ppoError = false;
-            if (ptr == IntPtr.Zero)
+            if (ptr == IntPtr.Zero || Marshal.ReadByte(ptr) == 0)
             {
                 ptr = rl_ppo_get_last_error();
-                ppoError = ptr != IntPtr.Zero;
+                ppoError = ptr != IntPtr.Zero && Marshal.ReadByte(ptr) != 0;
             }
-            if (ptr == IntPtr.Zero) return;
+            if (ptr == IntPtr.Zero || Marshal.ReadByte(ptr) == 0) return;
             string message = Marshal.PtrToStringAnsi(ptr);
             if (ppoError) rl_ppo_clear_last_error(); else rl_clear_last_error();
             throw new InvalidOperationException(operation + ": " + (message ?? "Unknown RL error"));
@@ -42,10 +42,6 @@ namespace NNW.Interop
         private static extern IntPtr rl_get_last_error();
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         private static extern void rl_clear_last_error();
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        private static extern IntPtr rl_ppo_get_last_error();
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        private static extern void rl_ppo_clear_last_error();
         
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr rl_create_qtable(UIntPtr states_num, UIntPtr actions_num);

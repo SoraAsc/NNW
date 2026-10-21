@@ -27,12 +27,12 @@ export interface EmscriptenModuleLike {
   _nn_get_layer_gradient_name: (model: number, layer: number, gradient: number, output: number, capacity: number) => number;
   _nn_get_layer_parameter_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
   _nn_get_layer_gradient_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_parameter_stats: (model: number, layer: number, parameter: number, output: number) => number;
-  _nn_get_layer_gradient_stats: (model: number, layer: number, gradient: number, output: number) => number;
+  _nn_get_layer_parameter_stats: (model: number, layer: number, parameter: number, min: number, max: number, mean: number, stddev: number) => number;
+  _nn_get_layer_gradient_stats: (model: number, layer: number, gradient: number, min: number, max: number, mean: number, stddev: number) => number;
   _nn_get_layer_input_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
   _nn_get_layer_output_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_input_stats: (model: number, layer: number, output: number) => number;
-  _nn_get_layer_output_stats: (model: number, layer: number, output: number) => number;
+  _nn_get_layer_input_stats: (model: number, layer: number, min: number, max: number, mean: number, stddev: number) => number;
+  _nn_get_layer_output_stats: (model: number, layer: number, min: number, max: number, mean: number, stddev: number) => number;
   _nn_save_model: (model: number, path: number) => number;
   _nn_load_model: (path: number) => number;
   _nn_export_parameters: (model: number, out: number, count: number) => number;

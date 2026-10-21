@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createNNW } from '../dist/index.js';
+
+const nnw = await createNNW();
+
+test('training, callbacks, inspection, checkpoints and native errors', () => {
+  const model = nnw.createModel(2).addDense(3, 'tanh').addDense(1, 'sigmoid');
+  const trainer = nnw.createTrainer(model, { optimizer: 'adamw', batchSize: 4, learningRate: 0.03 });
+  const x = [0, 0, 0, 1, 1, 0, 1, 1];
+  const y = [0, 1, 1, 0];
+  try {
+    let updates = 0;
+    const loss = trainer.train(x, y, ({ state }) => {
+      ++updates;
+      const layer = state.layers[0];
+      for (const parameter of layer.parameters) {
+        assert.equal(parameter.stats.count, parameter.data.length);
+        assert.equal(parameter.stats.min, Math.min(...parameter.data));
+        assert.equal(parameter.stats.max, Math.max(...parameter.data));
+        assert.equal(parameter.gradientStats.count, parameter.gradient.length);
+      }
+      assert.equal(layer.inputStats.count, 8);
+      assert.equal(layer.outputStats.count, 12);
+    });
+    assert.ok(Number.isFinite(loss));
+    assert.equal(updates, 1);
+    assert.throws(() => trainer.train(x, y, () => { throw new Error('callback failure'); }), /callback failure/);
+    assert.ok(Number.isFinite(trainer.train(x, y)));
+    const before = model.predict(x);
+    const checkpoint = nnw.saveCheckpoint({ model });
+    model.resetParameters();
+    nnw.loadCheckpoint(checkpoint, { model });
+    assert.deepEqual(model.predict(x), before);
+    model.save('/model.nnw');
+    assert.throws(() => nnw.loadCheckpoint(new ArrayBuffer(0), { model }), /truncated/);
+    assert.throws(() => model.addDense(1, 999));
+    assert.equal(model.predict(x).length, 4);
+  } finally { trainer.dispose(); model.dispose(); }
+  assert.throws(() => model.predict(x), /dispose/);
+});
+
+test('Q-learning, epsilon decay, independent tables and persistence', () => {
+  const agent = nnw.createQLearningAgent({ states: 3, actions: 2, learningRate: 0.5, discountFactor: 0.9 });
+  try {
+    agent.update(0, 1, 2, 1, true);
+    assert.equal(agent.exportQTable()[1], 1);
+    const checkpoint = agent.saveCheckpoint();
+    agent.importQTable(new Float32Array(6));
+    agent.loadCheckpoint(checkpoint);
+    assert.equal(agent.exportQTable()[1], 1);
+  } finally { agent.dispose(); }
+  const table = nnw.createQTable(3, 2);
+  try {
+    table.set(1, 1, 3.5);
+    table.save('/table.nnw');
+    const restored = nnw.loadQTable('/table.nnw');
+    try { assert.equal(restored.get(1, 1), 3.5); }
+    finally { restored.dispose(); }
+  } finally { table.dispose(); }
+});
+
+for (const [actionSpace, outputs, multiDiscreteSizes, actionDim] of [
+  ['discrete', 2, undefined, 1], ['continuous', 2, undefined, 2],
+  ['multiDiscrete', 5, [2, 3], 2], ['multiBinary', 2, undefined, 2],
+]) {
+  test(`PPO ${actionSpace}: rollout, update callback and evaluation`, () => {
+    const actor = nnw.createModel(2).addDense(outputs);
+    const critic = nnw.createModel(2).addDense(1);
+    const agent = nnw.createPPOAgent(actor, critic, {
+      actionSpace, multiDiscreteSizes, numEnvs: 1, rolloutSteps: 2, minibatchSize: 2, epochs: 1,
+    });
+    try {
+      let updates = 0;
+      agent.setUpdateCallback((update) => {
+        assert.ok(Number.isFinite(update.policyLoss));
+        assert.ok(update.actor.layers[0].parameters[0].stats);
+        ++updates;
+      });
+      for (let i = 0; i < 2; ++i) {
+        const step = agent.collectStep([0.1, 0.2], 1);
+        assert.equal(step.actions.length, actionDim);
+        agent.storeTransition([0.1, 0.2], 1, step.actions, step.logProbs, [1], [0], step.values);
+      }
+      agent.train([0], [0]);
+      assert.equal(updates, 1);
+      agent.training = false;
+      assert.deepEqual(agent.collectStep([0.1, 0.2], 1), agent.collectStep([0.1, 0.2], 1));
+    } finally { agent.dispose(); actor.dispose(); critic.dispose(); }
+  });
+}
