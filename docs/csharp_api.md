@@ -67,3 +67,17 @@ Crie modelos actor e critic com `Model.Create`, adicione suas camadas e passe-os
 Falhas nativas são lançadas como exceções .NET com a mensagem do canal NN, RL ou PPO apropriado. Exceções lançadas pelo callback são capturadas durante a chamada nativa e reapresentadas como falha do treino depois que o controle retorna ao managed code.
 
 Veja exemplos em `bindings/c#/src/Examples`.
+
+## Redes convolucionais
+
+```csharp
+using var model = Model.Create(1, 28, 28);
+model.AddConv2D(8, 3, 3, Activation.RELU);
+model.AddMaxPool2D(2);
+model.AddFlatten();
+model.AddDense(1, Activation.SIGMOID);
+```
+
+Treino e predição recebem `float[batch, features]`. Organize cada amostra por canal, linha e coluna.
+
+Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.

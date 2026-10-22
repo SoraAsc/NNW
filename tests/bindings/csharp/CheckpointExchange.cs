@@ -44,6 +44,23 @@ internal static class CheckpointExchange
                                network.Predict(inputs).Cast<float>().Select(
                                    value => value.ToString("R", CultureInfo.InvariantCulture)));
         }
+        using (var cnn = Model.Load(Path.Combine(source, "cnn.nnw")))
+        {
+            var pixels = new float[2, 36];
+            for (int row = 0; row < 2; ++row)
+                for (int col = 0; col < 36; ++col) pixels[row, col] = 1;
+            var reference = File.ReadAllLines(Path.Combine(source, "cnn-predictions.txt"))
+                .Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            if (cnn.Predict(pixels).Cast<float>().Where((v, i) => Math.Abs(v - reference[i]) > 1e-6).Any())
+                throw new Exception("CNN checkpoint predictions changed");
+            using var cnnTrainer = Trainer.Create(cnn, Optimizer.SGD, Loss.MSE,
+                new TrainerConfig { Epochs = 1, BatchSize = 2 });
+            if (!float.IsFinite(cnnTrainer.Fit(pixels, new float[,] { { 0 }, { 1 } })))
+                throw new Exception("CNN training failed");
+            cnn.Save(Path.Combine(destination, "cnn.nnw"));
+            File.WriteAllLines(Path.Combine(destination, "cnn-predictions.txt"),
+                cnn.Predict(pixels).Cast<float>().Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+        }
         model.Save(Path.Combine(destination, "model.nnw"));
         agent.Save(Path.Combine(destination, "agent.nnw"));
         table.Save(Path.Combine(destination, "table.nnw"));

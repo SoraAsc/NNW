@@ -56,3 +56,15 @@ Erros nativos tornam-se exceções .NET. Callbacks são síncronos, na thread qu
 A API nativa pode não ter gradientes, ativações ou estatísticas disponíveis antes do treino ou da inferência. Considere esses campos ausentes ao usar `Model.Inspect()`.
 
 No WebGL, callbacks atravessam C#, IL2CPP e JavaScript. Os testes locais cobrem o runtime C# e a ponte JavaScript com WASM real, incluindo callbacks e transferência de dados. A integração completa com IL2CPP ainda precisa ser exercitada em um build WebGL real no navegador. Antes de usar a API no player WebGL, chame `NNW.Core.NativeLibrary.Initialize()` e aguarde `NNW.Core.NativeLibrary.IsReady()` retornar `true`.
+
+## Redes convolucionais
+
+```csharp
+using var model = Model.Create(1, 28, 28);
+model.AddConv2D(8, 3, 3, Activation.RELU);
+model.AddMaxPool2D(2);
+model.AddFlatten();
+model.AddDense(1, Activation.SIGMOID);
+```
+
+Treino e predição recebem `float[batch, features]`. Organize cada amostra por canal, linha e coluna.

@@ -47,6 +47,17 @@ int main(int argc, char **argv) {
       for (size_t i = 0; i < 4; ++i)
         output << predictions.data()[i] << '\n';
     }
+    auto cnn = nnw::Model::load((source / "cnn.nnw").string());
+    nnw::Tensor pixels(std::vector<float>(72, 1.0f), {2, 1, 6, 6});
+    auto prediction = cnn.predict(pixels);
+    std::ifstream reference(source / "cnn-predictions.txt");
+    for (size_t i = 0; i < 2; ++i) {
+      float value;
+      if (!(reference >> value) || std::abs(prediction.data()[i] - value) > 1e-6f)
+        throw std::runtime_error("CNN checkpoint predictions changed");
+    }
+    cnn.save((destination / "cnn.nnw").string());
+    std::filesystem::copy_file(source / "cnn-predictions.txt", destination / "cnn-predictions.txt");
     std::unique_ptr<RL_Agent, decltype(&rl_free_agent)> agent(
         rl_load_agent((source / "agent.nnw").string().c_str()), rl_free_agent);
     std::unique_ptr<RL_QTable, decltype(&rl_free_qtable)> table(

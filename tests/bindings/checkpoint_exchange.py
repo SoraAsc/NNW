@@ -41,6 +41,14 @@ def main(build_dir):
             model.save(source / "model.nnw")
             np.savetxt(source / "model-predictions.txt", model.predict(inputs).reshape(-1))
 
+        with nnw.Sequential(input_shape=(1, 6, 6)) as cnn:
+            cnn.conv2d(2, 3, "relu").max_pool2d(2).flatten().dense(1, "sigmoid")
+            cnn.compile(epochs=1, batch_size=2)
+            pixels = np.ones((2, 36), dtype=np.float32)
+            cnn.fit(pixels, [[0], [1]])
+            cnn.save(source / "cnn.nnw")
+            np.savetxt(source / "cnn-predictions.txt", cnn.predict(pixels).reshape(-1))
+
         with nnw.sequential(2).dense(1) as actor, nnw.sequential(2).dense(1) as critic:
             with nnw.PPOAgent(actor, critic, action_space=nnw.ActionSpace.CONTINUOUS,
                               num_envs=1, rollout_steps=2, minibatch_size=2, epochs=1) as agent:
@@ -73,6 +81,10 @@ def main(build_dir):
             destination = Path(directory) / name
             run(command + [str(source), str(destination)], environment)
             source = destination
+
+        with nnw.Sequential.load(source / "cnn.nnw") as cnn:
+            np.testing.assert_allclose(cnn.predict(pixels).reshape(-1),
+                np.loadtxt(source / "cnn-predictions.txt"), atol=1e-6, rtol=0)
 
         for name in ("model", "actor", "critic"):
             with nnw.Sequential.load(source / f"{name}.nnw") as model:

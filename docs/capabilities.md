@@ -1,9 +1,10 @@
 # Funcionalidades
 
-A NNW oferece redes densas, treinamento supervisionado, Q-learning e PPO em C/C++, Python, C#, Unity e TypeScript/JavaScript. As APIs seguem as convenções de cada linguagem e usam os mesmos algoritmos e formatos de arquivo.
+A NNW oferece redes densas e convolucionais, treinamento supervisionado, Q-learning e PPO em C/C++, Python, C#, Unity e TypeScript/JavaScript. As APIs seguem as convenções de cada linguagem e usam os mesmos algoritmos e formatos de arquivo.
 
 | Recurso | C/C++ | Python | C# | Unity | TypeScript |
 | --- | --- | --- | --- | --- | --- |
+| Conv2D, MaxPool2D e Flatten | Sim | Sim | Sim | Sim | Sim |
 | Redes densas e inferência em batch | Sim | Sim | Sim | Sim | Sim |
 | Linear, ReLU, sigmoid, tanh e softmax | Sim | Sim | Sim | Sim | Sim |
 | Treinamento com SGD e AdamW | Sim | Sim | Sim | Sim | Sim |
@@ -89,3 +90,5 @@ const bytes = model.serialize();
 ```
 
 Modelos, agentes Q-learning e Q-tables oferecem `serialize()` em TypeScript. Os bytes usam o mesmo formato dos arquivos salvos pelas outras linguagens.
+
+Conv2D aceita Linear, ReLU, sigmoid e tanh. Softmax está disponível em Dense.

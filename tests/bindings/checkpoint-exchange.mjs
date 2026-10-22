@@ -30,6 +30,17 @@ try {
       writeFileSync(join(destination, `${name}-predictions.txt`), Array.from(network.predict(inputs)).join("\n"));
     } finally { network.dispose(); }
   }
+  const cnn = nnw.loadModel(join(source, "cnn.nnw"));
+  try {
+    const pixels = Array(72).fill(1);
+    const expected = readFileSync(join(source, "cnn-predictions.txt"), "utf8").trim().split(/\s+/).map(Number);
+    cnn.predict(pixels).forEach((v, i) => assert.ok(Math.abs(v - expected[i]) < 1e-6));
+    const trainer = nnw.createTrainer(cnn, { batchSize: 2 });
+    try { assert.ok(Number.isFinite(trainer.train(pixels, [0, 1]))); }
+    finally { trainer.dispose(); }
+    cnn.save(join(destination, "cnn.nnw"));
+    writeFileSync(join(destination, "cnn-predictions.txt"), Array.from(cnn.predict(pixels)).join("\n"));
+  } finally { cnn.dispose(); }
   model.save(join(destination, "model.nnw"));
   agent.save(join(destination, "agent.nnw"));
   table.save(join(destination, "table.nnw"));

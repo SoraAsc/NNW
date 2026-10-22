@@ -116,3 +116,15 @@ Para transferir uma política treinada, salve actor e critic com `save` e carreg
 ## Recursos e erros
 
 Descarte trainers e agentes antes dos modelos que eles utilizam. Chame `dispose()` quando terminar. Erros são lançados como `Error`; exceções de callbacks são reapresentadas depois da chamada de treinamento.
+
+## Redes convolucionais
+
+```ts
+const model = nnw.createModel([1, 28, 28])
+  .addConv2D(8, 3, 3, {}, "relu")
+  .addMaxPool2D(2).addFlatten().addDense(1, "sigmoid");
+```
+
+Passe os dados como um vetor contínuo, na ordem `[batch, canais, altura, largura]`.
+
+Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
