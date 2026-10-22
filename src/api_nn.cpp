@@ -1,6 +1,9 @@
 #include "api_nn.h"
 
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/conv2d_layer.h"
+#include "nn/layers/max_pool2d_layer.h"
+#include "nn/layers/flatten_layer.h"
 #include "nn/loss/binary_cross_entropy_loss.h"
 #include "nn/loss/mse_loss.h"
 #include "nn/model.h"
@@ -37,6 +40,7 @@ void nn_clear_last_error(void) { g_nn_last_error.clear(); }
 // Types
 struct NN_Model {
   Model impl;
+  std::vector<size_t> input_shape;
   size_t input_dim = 0;
   size_t output_dim = 0;
 };
@@ -61,11 +65,69 @@ NN_Model *nn_create_model(size_t input_dim) {
   try {
     NN_Model *model = new NN_Model();
     model->input_dim = input_dim;
+    model->input_shape = {input_dim};
     return model;
   } catch (const std::exception &e) {
     set_error(e.what());
     return nullptr;
   }
+}
+
+namespace {
+size_t feature_count(const std::vector<size_t>& shape) {
+  return Tensor(shape).numel();
+}
+std::vector<size_t> batch_shape(const NN_Model& model, size_t batch) {
+  auto shape = model.input_shape;
+  shape.insert(shape.begin(), batch);
+  return shape;
+}
+void append_layer(NN_Model* model, std::unique_ptr<Layer> layer) {
+  if (!model) throw std::invalid_argument("Model is null");
+  auto shape = model->impl.infer_output_shape(model->input_shape);
+  auto output = layer->infer_output_shape(shape);
+  const size_t count = feature_count(output);
+  model->impl.add_layer(std::move(layer));
+  model->output_dim = count;
+}
+}
+NN_Model* nn_create_model_with_shape(const size_t* shape, size_t rank) {
+  nn_clear_last_error();
+  try {
+    if (!shape || (rank != 1 && rank != 3))
+      throw std::invalid_argument("Input shape must have rank 1 or 3");
+    std::vector<size_t> dimensions(shape, shape + rank);
+    for (size_t value : dimensions)
+      if (!value) throw std::invalid_argument("Input dimensions must be positive");
+    auto model = std::make_unique<NN_Model>();
+    model->input_dim = feature_count(dimensions);
+    model->input_shape = dimensions;
+    return model.release();
+  } catch (const std::exception& e) { set_error(e.what()); return nullptr; }
+}
+void nn_add_conv2d(NN_Model* model, size_t filters, size_t kh, size_t kw,
+                   size_t sh, size_t sw, size_t ph, size_t pw, NNW_Activation act) {
+  nn_clear_last_error();
+  try {
+    if (!model) throw std::invalid_argument("Model is null");
+    const auto shape = model->impl.infer_output_shape(model->input_shape);
+    if (shape.size() != 3) throw std::invalid_argument("Conv2D requires spatial input");
+    nnw::Conv2DOptions options;
+    options.stride_height = sh; options.stride_width = sw;
+    options.padding_height = ph; options.padding_width = pw;
+    append_layer(model, std::make_unique<Conv2DLayer>(shape[0], filters, kh, kw,
+        options, activation_type_from_code(static_cast<int>(act))));
+  } catch (const std::exception& e) { set_error(e.what()); }
+}
+void nn_add_max_pool2d(NN_Model* model, size_t kh, size_t kw, size_t sh, size_t sw) {
+  nn_clear_last_error();
+  try { append_layer(model, std::make_unique<MaxPool2DLayer>(kh, kw, sh, sw)); }
+  catch (const std::exception& e) { set_error(e.what()); }
+}
+void nn_add_flatten(NN_Model* model) {
+  nn_clear_last_error();
+  try { append_layer(model, std::make_unique<FlattenLayer>()); }
+  catch (const std::exception& e) { set_error(e.what()); }
 }
 
 void nn_free_model(NN_Model *model) { delete model; }
@@ -91,7 +153,7 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
   if (model->impl.layers().empty())
     in = model->input_dim;
   try {
-    model->impl.add_layer(std::make_unique<DenseLayer>(in, units, a));
+    append_layer(model, std::make_unique<DenseLayer>(in, units, a));
     model->output_dim = units;
   } catch (const std::exception &e) {
     set_error(e.what());
@@ -359,7 +421,7 @@ int nn_save_model(const NN_Model *model, const char *path) {
     return 0;
   }
   try {
-    nnw::serialization::save(model->impl, model->input_dim, path);
+    nnw::serialization::save(model->impl, model->input_shape, path);
     return 1;
   } catch (const std::exception &e) {
     set_error(e.what());
@@ -375,16 +437,14 @@ NN_Model *nn_load_model(const char *path) {
   }
 
   try {
-    size_t input_dim = 0;
-    auto native = nnw::serialization::load(path, input_dim);
-    auto *model = new NN_Model();
-    model->input_dim = input_dim;
-    model->output_dim =
-        native->layers().empty()
-            ? 0
-            : dynamic_cast<const DenseLayer *>(native->layers().back().get())->output_features();
+    std::vector<size_t> shape;
+    auto native = nnw::serialization::load(path, shape);
+    auto model = std::make_unique<NN_Model>();
+    model->input_shape = shape;
+    model->input_dim = feature_count(shape);
+    model->output_dim = native->layers().empty() ? 0 : feature_count(native->infer_output_shape(shape));
     model->impl = std::move(*native);
-    return model;
+    return model.release();
   } catch (const std::exception &e) {
     set_error(e.what());
     return nullptr;
@@ -452,7 +512,9 @@ float nn_train_fit(NN_Trainer *trainer, const float *x, size_t n_samples, size_t
     return 0.0f;
   }
   try {
-    Tensor inputs({n_samples, x_dim});
+    if (x_dim != trainer->model->input_dim || y_dim != trainer->model->output_dim)
+      throw std::invalid_argument("Training dimensions do not match model");
+    Tensor inputs(batch_shape(*trainer->model, n_samples));
     Tensor targets({n_samples, y_dim});
     std::memcpy(inputs.data(), x, sizeof(float) * n_samples * x_dim);
     std::memcpy(targets.data(), y, sizeof(float) * n_samples * y_dim);
@@ -472,7 +534,7 @@ void nn_predict(const NN_Model *model, const float *x, size_t n_samples, size_t 
     return;
   }
   try {
-    Tensor batch_input({n_samples, x_dim});
+    Tensor batch_input(batch_shape(*model, n_samples));
     std::memcpy(batch_input.data(), x, sizeof(float) * n_samples * x_dim);
     Tensor batch_output = const_cast<Model &>(model->impl).forward(batch_input);
     if (batch_output.numel() != n_samples * y_dim) {

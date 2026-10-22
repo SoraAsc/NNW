@@ -43,6 +43,14 @@ extern "C" {
 
   // Model
   API NN_Model* nn_create_model(size_t input_dim);
+  // Shape excludes batch; spatial input uses [channels, height, width].
+  API NN_Model* nn_create_model_with_shape(const size_t* shape, size_t rank);
+  API void nn_add_conv2d(NN_Model* model, size_t filters, size_t kernel_height,
+                         size_t kernel_width, size_t stride_height, size_t stride_width,
+                         size_t padding_height, size_t padding_width, NNW_Activation act);
+  API void nn_add_max_pool2d(NN_Model* model, size_t kernel_height, size_t kernel_width,
+                             size_t stride_height, size_t stride_width);
+  API void nn_add_flatten(NN_Model* model);
   API void nn_free_model(NN_Model* model);
   API void nn_add_dense(NN_Model* model, size_t units, NNW_Activation act);
   API const char* nn_get_last_error(void);
