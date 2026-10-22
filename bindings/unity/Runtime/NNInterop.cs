@@ -19,6 +19,19 @@ namespace NNW.Interop
         public static extern IntPtr nn_create_model(UIntPtr input_dim);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nn_create_model_with_shape([In] UIntPtr[] shape, UIntPtr rank);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_add_conv2d(IntPtr model, UIntPtr filters, UIntPtr kh, UIntPtr kw,
+            UIntPtr sh, UIntPtr sw, UIntPtr ph, UIntPtr pw, Activation activation);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_add_max_pool2d(IntPtr model, UIntPtr kh, UIntPtr kw, UIntPtr sh, UIntPtr sw);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_add_flatten(IntPtr model);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nn_free_model(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]

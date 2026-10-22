@@ -114,3 +114,27 @@ using (var agent = QLearningAgent.Create(3, 2, 0.5f))
     }
 }
 Console.WriteLine("Native binding integration passed");
+
+using (var cnn = Model.Create(1, 6, 6))
+{
+    cnn.AddConv2D(2, 3, 3, Activation.RELU);
+    cnn.AddMaxPool2D(2);
+    cnn.AddFlatten();
+    cnn.AddDense(1, Activation.SIGMOID);
+    var pixels = new float[2, 36];
+    float[,] labels = { { 0 }, { 1 } };
+    using var trainer = Trainer.Create(cnn, Optimizer.SGD, Loss.MSE,
+        new TrainerConfig { Epochs = 1, BatchSize = 2 });
+    Check(float.IsFinite(trainer.Fit(pixels, labels)), "CNN training");
+    var prediction = cnn.Predict(pixels);
+    Check(prediction.Length == 2 && float.IsFinite(prediction[0, 0]), "CNN prediction");
+    string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".nnw");
+    try
+    {
+        Check(cnn.Save(path), "CNN save");
+        using var restored = Model.Load(path);
+        var actual = restored.Predict(pixels);
+        Check(actual[0, 0] == prediction[0, 0] && actual[1, 0] == prediction[1, 0], "CNN round trip");
+    }
+    finally { File.Delete(path); }
+}

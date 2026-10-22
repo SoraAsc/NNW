@@ -111,6 +111,66 @@ namespace NNW.Core.NN
             return new Model(new NativeModelHandle(ptr));
         }
 
+        /// <summary>Creates a model with [channels, height, width] spatial input.</summary>
+        public static Model Create(uint channels, uint height, uint width)
+        {
+            if (channels == 0 || height == 0 || width == 0)
+                throw new ArgumentOutOfRangeException(nameof(channels), "Input dimensions must be positive.");
+            NNInterop.ClearError();
+            UIntPtr[] shape = { new UIntPtr(channels), new UIntPtr(height), new UIntPtr(width) };
+            IntPtr ptr = NNInterop.nn_create_model_with_shape(shape, new UIntPtr(3));
+            NNInterop.ThrowIfError("Could not create spatial model");
+            if (ptr == IntPtr.Zero) throw new InvalidOperationException("Failed to create native model.");
+            return new Model(new NativeModelHandle(ptr));
+        }
+
+        private void AddNativeLayer(Action<IntPtr> append)
+        {
+            ThrowIfDisposed();
+            bool added = false;
+            _handle.DangerousAddRef(ref added);
+            try
+            {
+                NNInterop.ClearError();
+                append(_handle.DangerousGetHandle());
+                NNInterop.ThrowIfError("Could not add layer");
+            }
+            finally
+            {
+                if (added) _handle.DangerousRelease();
+            }
+        }
+
+        public void AddConv2D(uint filters, uint kernelHeight, uint kernelWidth,
+                              Activation activation = Activation.LINEAR,
+                              uint strideHeight = 1, uint strideWidth = 1,
+                              uint paddingHeight = 0, uint paddingWidth = 0)
+        {
+            if (filters == 0 || kernelHeight == 0 || kernelWidth == 0 || strideHeight == 0 || strideWidth == 0)
+                throw new ArgumentOutOfRangeException(nameof(filters), "Convolution dimensions must be positive.");
+            AddNativeLayer(ptr => NNInterop.nn_add_conv2d(ptr, new UIntPtr(filters),
+                new UIntPtr(kernelHeight), new UIntPtr(kernelWidth), new UIntPtr(strideHeight),
+                new UIntPtr(strideWidth), new UIntPtr(paddingHeight), new UIntPtr(paddingWidth), activation));
+        }
+
+        public void AddMaxPool2D(uint kernelSize = 2)
+        {
+            AddMaxPool2D(kernelSize, kernelSize, kernelSize, kernelSize);
+        }
+
+        public void AddMaxPool2D(uint kernelHeight, uint kernelWidth, uint strideHeight, uint strideWidth)
+        {
+            if (kernelHeight == 0 || kernelWidth == 0 || strideHeight == 0 || strideWidth == 0)
+                throw new ArgumentOutOfRangeException(nameof(kernelHeight), "Pooling dimensions must be positive.");
+            AddNativeLayer(ptr => NNInterop.nn_add_max_pool2d(ptr, new UIntPtr(kernelHeight),
+                new UIntPtr(kernelWidth), new UIntPtr(strideHeight), new UIntPtr(strideWidth)));
+        }
+
+        public void AddFlatten()
+        {
+            AddNativeLayer(NNInterop.nn_add_flatten);
+        }
+
         public void AddDense(uint units, Activation activation)
         {
             ThrowIfDisposed();
