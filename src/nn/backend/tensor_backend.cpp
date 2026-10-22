@@ -17,10 +17,11 @@ namespace nnw::backend::cpu {
 
   NNW_AVX_TARGET static void matmul_avx_fma(const float* a, const float* b,
                                             float* out, std::size_t m,
-                                            std::size_t k, std::size_t n) {
-    std::fill(out, out + m * n, 0.0f);
+                                            std::size_t k, std::size_t n,
+                                            const float* row_bias) {
     for (std::size_t i = 0; i < m; ++i) {
       float* out_row = out + i * n;
+      std::fill_n(out_row, n, row_bias ? row_bias[i] : 0.0f);
       for (std::size_t k_idx = 0; k_idx < k; ++k_idx) {
         const __m256 value_vec = _mm256_set1_ps(a[i * k + k_idx]);
         const float* b_row = b + k_idx * n;
@@ -155,17 +156,19 @@ namespace nnw::backend::cpu {
       add(out, matrix + i * cols, out, cols);
   }
 
-  void matmul(const float* a, const float* b, float* out,
-              std::size_t m, std::size_t k, std::size_t n) {
+  static void matmul_impl(const float* a, const float* b, float* out,
+                          std::size_t m, std::size_t k, std::size_t n,
+                          const float* row_bias) {
   #if NNW_HAS_AVX_DISPATCH
     if (avx_fma_available()) {
-      matmul_avx_fma(a, b, out, m, k, n);
+      matmul_avx_fma(a, b, out, m, k, n, row_bias);
       return;
     }
   #endif
-    std::fill(out, out + m * n, 0.0f);
     for (std::size_t i = 0; i < m; ++i) {
       float* out_row = out + i * n;
+      // Bias replaces zero initialization, avoiding a separate pass after multiplication.
+      std::fill_n(out_row, n, row_bias ? row_bias[i] : 0.0f);
       for (std::size_t k_idx = 0; k_idx < k; ++k_idx) {
         const float value = a[i * k + k_idx];
         const float* b_row = b + k_idx * n;
@@ -182,6 +185,16 @@ namespace nnw::backend::cpu {
         for (; j < n; ++j) out_row[j] += value * b_row[j];
       }
     }
+  }
+
+  void matmul(const float* a, const float* b, float* out,
+              std::size_t m, std::size_t k, std::size_t n) {
+    matmul_impl(a, b, out, m, k, n, nullptr);
+  }
+
+  void matmul_with_row_bias(const float* a, const float* b, const float* bias, float* out,
+                            std::size_t rows, std::size_t inner, std::size_t columns) {
+    matmul_impl(a, b, out, rows, inner, columns, bias);
   }
 
   void sum_last_dim(const float* input, float* out,

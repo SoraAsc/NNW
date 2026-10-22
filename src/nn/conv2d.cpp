@@ -19,6 +19,10 @@ size_t output_extent(size_t input, size_t kernel, size_t padding, size_t stride)
   return (padded - kernel) / stride + 1;
 }
 
+size_t divide_round_up(size_t value, size_t divisor) {
+  return value / divisor + (value % divisor != 0);
+}
+
 // Each column is one spatial patch; rows follow the flattened filter's order.
 // Only one sample is expanded at a time to keep workspace independent of batch size.
 void extract_patch_columns(const float *sample, float *columns, size_t channels, size_t height,
@@ -26,6 +30,8 @@ void extract_patch_columns(const float *sample, float *columns, size_t channels,
                            size_t output_height, size_t output_width,
                            const nnw::Conv2DOptions &options) {
   const size_t positions = output_height * output_width;
+  const size_t input_end_y = options.padding_height + height;
+  const size_t input_end_x = options.padding_width + width;
   for (size_t channel = 0; channel < channels; ++channel) {
     for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
       for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
@@ -35,20 +41,20 @@ void extract_patch_columns(const float *sample, float *columns, size_t channels,
         // The valid horizontal interval is the same for every output row.
         const size_t left_padding =
             options.padding_width > kernel_x ? options.padding_width - kernel_x : 0;
-        const size_t first = std::min(output_width, left_padding / options.stride_width +
-                                                        (left_padding % options.stride_width != 0));
-        const size_t padded_end = options.padding_width + width;
-        const size_t end =
-            kernel_x >= padded_end
-                ? 0
-                : std::min(output_width, (padded_end - 1 - kernel_x) / options.stride_width + 1);
+        const size_t first =
+            std::min(output_width, divide_round_up(left_padding, options.stride_width));
+        // Valid positions satisfy: padding <= x * stride + kernel_x < input_end_x.
+        // Ceil division converts the exclusive input boundary into an exclusive output boundary.
+        const size_t end = kernel_x >= input_end_x
+                               ? 0
+                               : std::min(output_width, divide_round_up(input_end_x - kernel_x,
+                                                                        options.stride_width));
         const size_t count = end > first ? end - first : 0;
 
         for (size_t y = 0; y < output_height; ++y) {
           const size_t padded_y = y * options.stride_height + kernel_y;
           float *destination = row + y * output_width;
-          if (count == 0 || padded_y < options.padding_height ||
-              padded_y - options.padding_height >= height) {
+          if (count == 0 || padded_y < options.padding_height || padded_y >= input_end_y) {
             std::fill_n(destination, output_width, 0.0f);
             continue;
           }
@@ -106,6 +112,7 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
   const bool use_input_directly = kernel_height == 1 && kernel_width == 1 &&
                                   options.stride_height == 1 && options.stride_width == 1 &&
                                   options.padding_height == 0 && options.padding_width == 0;
+  // Tensor supports zero-sized dimensions; this path allocates no patch elements.
   Tensor columns({use_input_directly ? 0 : filter_size, positions});
 
   for (size_t sample = 0; sample < batch; ++sample) {
@@ -119,9 +126,8 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
     }
 
     // [filters, filter_size] @ [filter_size, positions] -> [filters, positions].
-    backend::cpu::matmul(weights.data(), patches, result, filters, filter_size, positions);
-    for (size_t filter = 0; filter < filters; ++filter)
-      backend::cpu::add_scalar_inplace(result + filter * positions, bias.data()[filter], positions);
+    backend::cpu::matmul_with_row_bias(weights.data(), patches, bias.data(), result, filters,
+                                       filter_size, positions);
   }
   return output;
 }

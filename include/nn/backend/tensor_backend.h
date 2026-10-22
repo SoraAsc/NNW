@@ -17,6 +17,9 @@ namespace nnw::backend::cpu {
   void add_rowwise(const float*, const float*, float*, std::size_t, std::size_t);
   void reduce_sum_rows(const float*, float*, std::size_t, std::size_t);
   void matmul(const float*, const float*, float*, std::size_t, std::size_t, std::size_t);
+  // Computes [rows, inner] @ [inner, columns], adding bias[row] to every output column.
+  void matmul_with_row_bias(const float* a, const float* b, const float* bias, float* out,
+                           std::size_t rows, std::size_t inner, std::size_t columns);
   void sum_last_dim(const float*, float*, std::size_t, std::size_t);
   void softmax(const float*, float*, std::size_t, std::size_t);
   void add_scalar_inplace(float*, float, std::size_t);

@@ -107,6 +107,11 @@ int check_invalid_inputs() {
 
 int main() {
   int failures = check_known_example();
+  const Tensor empty_workspace({0, 35});
+  if (empty_workspace.numel() != 0 || empty_workspace.shape() != std::vector<size_t>{0, 35}) {
+    std::cerr << "FAIL: zero-sized Conv2D workspace\n";
+    ++failures;
+  }
   failures += check_against_direct_convolution({});
   failures += check_against_direct_convolution({2, 3, 1, 2});
   failures += check_against_direct_convolution({1, 1, 3, 4});
