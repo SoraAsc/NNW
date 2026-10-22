@@ -1,5 +1,5 @@
 """Layer definitions for the detailed Python API."""
 
-from .core import Dense
+from .core import Conv2D, MaxPool2D, Flatten, Dense
 
-__all__ = ["Dense"]
+__all__ = ["Conv2D", "MaxPool2D", "Flatten", "Dense"]

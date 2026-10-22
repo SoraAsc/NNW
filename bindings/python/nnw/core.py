@@ -28,6 +28,48 @@ class Dense:
         object.__setattr__(self, "activation", enums.activation_value(self.activation))
 
 
+def _pair(value):
+    pair = (value, value) if isinstance(value, int) else tuple(value)
+    if len(pair) != 2 or any(not isinstance(v, int) or v <= 0 for v in pair):
+        raise ValueError("Expected a positive integer or a pair of positive integers")
+    return pair
+
+
+@dataclass(frozen=True)
+class Conv2D:
+    filters: int
+    kernel_size: int | tuple[int, int] = 3
+    activation: enums.Activation | str = enums.Activation.LINEAR
+    stride: int | tuple[int, int] = 1
+    padding: int | tuple[int, int] = 0
+
+    def __post_init__(self):
+        if not isinstance(self.filters, int) or self.filters <= 0:
+            raise ValueError("Conv2D filters must be positive")
+        object.__setattr__(self, "kernel_size", _pair(self.kernel_size))
+        object.__setattr__(self, "stride", _pair(self.stride))
+        padding = (self.padding, self.padding) if isinstance(self.padding, int) else tuple(self.padding)
+        if len(padding) != 2 or any(not isinstance(v, int) or v < 0 for v in padding):
+            raise ValueError("Padding must contain two nonnegative integers")
+        object.__setattr__(self, "padding", padding)
+        object.__setattr__(self, "activation", enums.activation_value(self.activation))
+
+
+@dataclass(frozen=True)
+class MaxPool2D:
+    kernel_size: int | tuple[int, int] = 2
+    stride: int | tuple[int, int] | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "kernel_size", _pair(self.kernel_size))
+        object.__setattr__(self, "stride", self.kernel_size if self.stride is None else _pair(self.stride))
+
+
+@dataclass(frozen=True)
+class Flatten:
+    pass
+
+
 @dataclass(frozen=True)
 class SGD:
     learning_rate: float = 1e-2
@@ -168,18 +210,20 @@ def _gradient_stats(handle: int, layer_index: int,
 
 
 class Sequential:
-    def __init__(self, input_dim: int | None = None, layers: Iterable[Dense] = (),
+    def __init__(self, input_dim: int | None = None, layers: Iterable[Dense | Conv2D | MaxPool2D | Flatten] = (),
                  input_shape: tuple[int, ...] | None = None):
-        if input_dim is None:
-            if input_shape is None or len(input_shape) != 1:
-                raise ValueError("Provide input_dim or a one-dimensional input_shape")
-            input_dim = input_shape[0]
-        elif input_shape is not None and input_shape != (input_dim,):
+        if input_shape is None:
+            input_shape = (input_dim,)
+        input_shape = tuple(input_shape)
+        if len(input_shape) not in (1, 3) or any(not isinstance(v, int) or v <= 0 for v in input_shape):
+            raise ValueError("input_shape must contain one or three positive dimensions")
+        count = int(np.prod(input_shape))
+        if input_dim is not None and input_dim != count:
             raise ValueError("input_dim and input_shape describe different dimensions")
-        if not isinstance(input_dim, int) or input_dim <= 0:
-            raise ValueError("input_dim must be a positive integer")
-        self.input_dim = input_dim
-        self._handle = _ffi.lib.nn_create_model(input_dim)
+        self.input_shape = input_shape
+        self.input_dim = count
+        shape_buffer = (ctypes.c_size_t * len(input_shape))(*input_shape)
+        self._handle = _ffi.lib.nn_create_model_with_shape(shape_buffer, len(input_shape))
         if not self._handle:
             raise _error("Could not create model")
         self._trainer: int | None = None
@@ -194,19 +238,46 @@ class Sequential:
             raise RuntimeError("Model is closed")
         return int(_ffi.lib.nn_get_output_dim(self._handle))
 
-    def add(self, layer: Dense) -> Sequential:
-        if not isinstance(layer, Dense):
-            raise TypeError("Sequential.add expects a Dense layer")
+    def add(self, layer: Dense | Conv2D | MaxPool2D | Flatten) -> Sequential:
+        if not isinstance(layer, (Dense, Conv2D, MaxPool2D, Flatten)):
+            raise TypeError("Unsupported layer type")
         if self._trainer is not None:
             raise RuntimeError("Cannot add layers after compile()")
         _ffi.lib.nn_clear_last_error()
-        _ffi.lib.nn_add_dense(self._handle, layer.units, int(layer.activation))
+        if isinstance(layer, Dense):
+            _ffi.lib.nn_add_dense(self._handle, layer.units, int(layer.activation))
+        elif isinstance(layer, Conv2D):
+            _ffi.lib.nn_add_conv2d(self._handle, layer.filters, *layer.kernel_size,
+                                 *layer.stride, *layer.padding, int(layer.activation))
+        elif isinstance(layer, MaxPool2D):
+            _ffi.lib.nn_add_max_pool2d(self._handle, *layer.kernel_size, *layer.stride)
+        else:
+            _ffi.lib.nn_add_flatten(self._handle)
         if _ffi.lib.nn_get_last_error():
             raise _error("Could not add layer")
         return self
 
     def dense(self, units: int, activation: enums.Activation | str = "linear") -> Sequential:
         return self.add(Dense(units, activation))
+
+    def conv2d(self, filters, kernel_size=3, activation="linear", *, stride=1, padding=0):
+        return self.add(Conv2D(filters, kernel_size, activation, stride, padding))
+
+    def max_pool2d(self, kernel_size=2, *, stride=None):
+        return self.add(MaxPool2D(kernel_size, stride))
+
+    def flatten(self):
+        return self.add(Flatten())
+
+    def _input_array(self, inputs):
+        values = np.asarray(inputs, dtype=np.float32)
+        if values.ndim == 4:
+            if int(np.prod(values.shape[1:])) != self.input_dim:
+                raise ValueError("Input dimensions do not match model")
+            if hasattr(self, "input_shape") and tuple(values.shape[1:]) != self.input_shape:
+                raise ValueError("Input shape does not match model")
+            values = values.reshape(values.shape[0], -1)
+        return _array(values, name="inputs")
 
     def compile(self, *, optimizer=AdamW(), loss=MSE(), epochs: int = 1,
                 batch_size: int = 32, shuffle: bool = True) -> Sequential:
@@ -231,7 +302,7 @@ class Sequential:
             callback: Callable[[TrainingUpdate], None] | None = None) -> History:
         if not self._trainer:
             raise RuntimeError("Call compile() before fit()")
-        x = _array(inputs, name="inputs")
+        x = self._input_array(inputs)
         y = _array(targets, name="targets")
         output_dim = _ffi.lib.nn_get_output_dim(self._handle)
         if x.shape[1] != self.input_dim:
@@ -273,7 +344,7 @@ class Sequential:
         return history
 
     def predict(self, inputs: ArrayLike) -> np.ndarray:
-        x = _array(inputs, name="inputs")
+        x = self._input_array(inputs)
         if x.shape[1] != self.input_dim:
             raise ValueError(f"inputs must have {self.input_dim} features")
         output_dim = _ffi.lib.nn_get_output_dim(self._handle)

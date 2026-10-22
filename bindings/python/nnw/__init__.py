@@ -1,5 +1,5 @@
 from .core import (
-    AdamW, BinaryCrossEntropy, Dense, History, MSE, NNError, SGD,
+    AdamW, BinaryCrossEntropy, Conv2D, MaxPool2D, Flatten, Dense, History, MSE, NNError, SGD,
     LayerState, ModelState, ParameterState, TensorState, TensorStats,
     TrainingUpdate,
     Sequential, Model, sequential,
@@ -13,7 +13,7 @@ from .rl import (
 )
 
 __all__ = [
-    "AdamW", "BinaryCrossEntropy", "Dense", "History", "MSE", "NNError",
+    "AdamW", "BinaryCrossEntropy", "Conv2D", "MaxPool2D", "Flatten", "Dense", "History", "MSE", "NNError",
     "SGD", "LayerState", "ModelState", "ParameterState", "TensorState",
     "TensorStats", "TrainingUpdate", "Sequential", "Model", "sequential", "Activation", "Optimizer",
     "Loss", "_ffi",

@@ -272,3 +272,12 @@ NN_TrainCallback = ctypes.CFUNCTYPE(
     None, ctypes.c_float, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p)
 lib.nn_trainer_set_callback.argtypes = [ctypes.c_void_p, NN_TrainCallback, ctypes.c_void_p]
 lib.nn_trainer_set_callback.restype = None
+
+lib.nn_create_model_with_shape.argtypes = [ctypes.POINTER(ctypes.c_size_t), ctypes.c_size_t]
+lib.nn_create_model_with_shape.restype = ctypes.c_void_p
+lib.nn_add_conv2d.argtypes = [ctypes.c_void_p] + [ctypes.c_size_t] * 7 + [ctypes.c_int]
+lib.nn_add_conv2d.restype = None
+lib.nn_add_max_pool2d.argtypes = [ctypes.c_void_p] + [ctypes.c_size_t] * 4
+lib.nn_add_max_pool2d.restype = None
+lib.nn_add_flatten.argtypes = [ctypes.c_void_p]
+lib.nn_add_flatten.restype = None
