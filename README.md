@@ -122,6 +122,8 @@ pnpm build:full
 
 The examples use the same three scenarios in the supported command-line bindings: XOR for supervised training, Q-learning in a visual five-by-five maze, and PPO training on CartPole. Run `just example python` (or `c`, `cpp`, `csharp`, or `typescript`) and select a scenario from the menu. You can pass a scenario directly, for example `just example cpp q-learning`. [Neural Playground](https://soraasc.github.io/NeuralPlayground/) provides interactive browser demonstrations built with NNW.
 
+A Python [cats-versus-dogs image classification example](examples/python/cats_vs_dogs/README.md) trains a CNN on Hugging Face images and saves a model usable by the other bindings.
+
 ## Releases
 
 Tags matching `v*` trigger the release workflow, which builds native libraries, WebAssembly artifacts, the TypeScript package, Python wheel, C# package, and Unity package.
