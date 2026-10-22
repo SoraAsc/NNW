@@ -1,6 +1,7 @@
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/max_pool2d_layer.h"
 #include "nn/loss/mse_loss.h"
 #include "nn/model.h"
 #include "nn/training/optimizer/adamw_optimizer.h"
@@ -49,13 +50,15 @@ int check_shape_and_order(const std::vector<size_t> &shape) {
   return failures;
 }
 
-Model make_cnn() {
+Model make_cnn(bool pooling = false) {
   Model model;
   model.add_layer(
       std::make_unique<Conv2DLayer>(1, 2, 2, 2, nnw::Conv2DOptions{}, ActivationType::TANH));
+  if (pooling)
+    model.add_layer(std::make_unique<MaxPool2DLayer>());
   model.add_layer(std::make_unique<FlattenLayer>());
-  // Input 3x3 -> two 2x2 feature maps -> 8 features per sample.
-  model.add_layer(std::make_unique<DenseLayer>(8, 1));
+  // Two 2x2 maps give 8 features, or 2 features after optional 2x2 pooling.
+  model.add_layer(std::make_unique<DenseLayer>(pooling ? 2 : 8, 1));
   for (const auto &layer : model.layers()) {
     for (const auto &parameter : layer->get_parameters()) {
       for (size_t i = 0; i < parameter.first->numel(); ++i)
@@ -91,8 +94,8 @@ int check_derivative(Tensor &variable, const Tensor &analytical,
   return failures;
 }
 
-int check_cnn_gradients() {
-  Model model = make_cnn();
+int check_cnn_gradients(bool pooling = false) {
+  Model model = make_cnn(pooling);
   Tensor input({2, 1, 3, 3});
   for (size_t i = 0; i < input.numel(); ++i)
     input.data()[i] = 0.1f * (static_cast<int>(i % 9) - 4);
@@ -108,9 +111,11 @@ int check_cnn_gradients() {
     }
   }
   const auto state = model.inspect_state();
-  failures += state.layers[1].input.shape() != std::vector<size_t>{2, 2, 2, 2};
-  failures += state.layers[1].output.shape() != std::vector<size_t>{2, 8};
-  failures += state.layers[1].info.parameter_count != 0;
+  const size_t flatten_index = pooling ? 2 : 1;
+  const size_t side = pooling ? 1 : 2;
+  failures += state.layers[flatten_index].input.shape() != std::vector<size_t>{2, 2, side, side};
+  failures += state.layers[flatten_index].output.shape() != std::vector<size_t>{2, 2 * side * side};
+  failures += state.layers[flatten_index].info.parameter_count != 0;
   return failures;
 }
 
@@ -169,6 +174,7 @@ int main() {
   failures += check_shape_and_order({1, 2, 3, 4, 5});
   failures += check_validation_and_reset();
   failures += check_cnn_gradients();
+  failures += check_cnn_gradients(true);
   failures += check_cnn_training();
   return finish_tests(failures);
 }

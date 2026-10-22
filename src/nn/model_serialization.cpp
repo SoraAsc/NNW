@@ -3,6 +3,7 @@
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/max_pool2d_layer.h"
 #include "nn/shape.h"
 
 #include <algorithm>
@@ -19,12 +20,13 @@ constexpr uint64_t max_layers = 10'000;
 constexpr uint64_t max_rank = 16;
 constexpr char dense_magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '1', '\0'};
 constexpr char mixed_magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '2', '\0'};
-enum class LayerKind : uint32_t { Dense = 1, Conv2D = 2, Flatten = 3 };
+enum class LayerKind : uint32_t { Dense = 1, Conv2D = 2, Flatten = 3, MaxPool2D = 4 };
 
 struct LayerSpec {
   LayerKind kind = LayerKind::Dense;
   size_t units = 0;
   size_t kernel_height = 0, kernel_width = 0;
+  size_t stride_height = 0, stride_width = 0;
   Conv2DOptions options;
   ActivationType activation = ActivationType::LINEAR;
   std::vector<size_t> input_shape;
@@ -80,7 +82,8 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
   for (const auto &layer : model.layers())
     if (!dynamic_cast<const DenseLayer *>(layer.get()) &&
         !dynamic_cast<const Conv2DLayer *>(layer.get()) &&
-        !dynamic_cast<const FlattenLayer *>(layer.get()))
+        !dynamic_cast<const FlattenLayer *>(layer.get()) &&
+        !dynamic_cast<const MaxPool2DLayer *>(layer.get()))
       throw std::runtime_error("Model contains an unsupported layer");
 
   const bool legacy = input_shape.size() == 1 && is_dense_only(model);
@@ -114,6 +117,12 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
       write<uint64_t>(out, conv->options().padding_height);
       write<uint64_t>(out, conv->options().padding_width);
       write<int32_t>(out, static_cast<int32_t>(conv->activation_kind()));
+    } else if (const auto *pool = dynamic_cast<const MaxPool2DLayer *>(layer.get())) {
+      write<uint32_t>(out, static_cast<uint32_t>(LayerKind::MaxPool2D));
+      write<uint64_t>(out, pool->kernel_height());
+      write<uint64_t>(out, pool->kernel_width());
+      write<uint64_t>(out, pool->stride_height());
+      write<uint64_t>(out, pool->stride_width());
     } else {
       write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Flatten));
     }
@@ -185,6 +194,15 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
     case LayerKind::Flatten:
       shape = {feature_count(shape)};
       break;
+    case LayerKind::MaxPool2D:
+      spec.kernel_height = read_size(in);
+      spec.kernel_width = read_size(in);
+      spec.stride_height = read_size(in);
+      spec.stride_width = read_size(in);
+      shape = MaxPool2DLayer(spec.kernel_height, spec.kernel_width, spec.stride_height,
+                             spec.stride_width)
+                  .infer_output_shape(shape);
+      break;
     default:
       throw std::runtime_error("Unknown layer kind in NNW model file");
     }
@@ -214,6 +232,10 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
       break;
     case LayerKind::Flatten:
       model->add_layer(std::make_unique<FlattenLayer>());
+      break;
+    case LayerKind::MaxPool2D:
+      model->add_layer(std::make_unique<MaxPool2DLayer>(spec.kernel_height, spec.kernel_width,
+                                                        spec.stride_height, spec.stride_width));
       break;
     }
   }

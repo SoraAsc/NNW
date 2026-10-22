@@ -1,5 +1,5 @@
-#include "nnw/nnw.h"
 #include "nn/loss/mse_loss.h"
+#include "nnw/nnw.h"
 #include "test_helpers.h"
 
 #include <chrono>
@@ -50,11 +50,12 @@ void write_bytes(const std::filesystem::path &path, const std::vector<char> &byt
   out.write(bytes.data(), bytes.size());
 }
 
-int check_round_trip(const std::filesystem::path &path, bool dense_output) {
-  auto builder = nnw::sequential()
-                     .input({1, 4, 5})
-                     .conv2d(3, 2, 3, nnw::Conv2DOptions{2, 2, 1, 1}, nnw::Activation::TANH)
-                     .conv2d(2, 1, 1);
+int check_round_trip(const std::filesystem::path &path, bool dense_output, bool pooling = false) {
+  auto builder = nnw::sequential().input({1, 4, 5}).conv2d(3, 2, 3, nnw::Conv2DOptions{2, 2, 1, 1},
+                                                           nnw::Activation::TANH);
+  if (pooling)
+    builder.max_pool2d(2, 2, 1, 1);
+  builder.conv2d(2, 1, 1);
   if (dense_output)
     builder.flatten().dense(3, nnw::Activation::SIGMOID);
   auto model = builder.build();
@@ -181,7 +182,18 @@ int main() {
   TemporaryDirectory directory;
   int failures = check_round_trip(directory.path / "cnn.nnw", true);
   failures += check_round_trip(directory.path / "conv.nnw", false);
+  failures += check_round_trip(directory.path / "pooled-cnn.nnw", true, true);
   failures += check_legacy_file(directory.path / "legacy.nnw");
+  auto pool_only = nnw::sequential().input({1, 3, 4}).max_pool2d().build();
+  const auto pool_path = directory.path / "pool-only.nnw";
+  pool_only.save(pool_path.string());
+  auto restored_pool = nnw::Model::load(pool_path.string());
+  failures += restored_pool.output_shape() != std::vector<size_t>{1, 1, 2};
+  failures += restored_pool.inspect().total_parameters != 0;
+  const auto pool_bytes = read_bytes(pool_path);
+  constexpr size_t first_pool = 8 + 8 + 3 * 8 + 8;
+  failures += check_corruption<uint64_t>(pool_path, pool_bytes, first_pool + 4, 100);
+  failures += check_corruption<uint64_t>(pool_path, pool_bytes, first_pool + 4 + 2 * 8, 0);
   failures += check_invalid_files(directory.path / "invalid.nnw");
   failures += check_shape_validation();
   return finish_tests(failures);

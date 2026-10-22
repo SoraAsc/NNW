@@ -3,6 +3,7 @@
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/max_pool2d_layer.h"
 #include "nn/loss/loss.h"
 #include "nn/model.h"
 #include "nn/model_serialization.h"
@@ -97,6 +98,18 @@ public:
   }
 
   Model &add_flatten() { return append(std::make_unique<::FlattenLayer>()); }
+
+  Model &add_max_pool2d(size_t kernel_size = 2) { return add_max_pool2d(kernel_size, kernel_size); }
+
+  Model &add_max_pool2d(size_t kernel_height, size_t kernel_width) {
+    return add_max_pool2d(kernel_height, kernel_width, kernel_height, kernel_width);
+  }
+
+  Model &add_max_pool2d(size_t kernel_height, size_t kernel_width, size_t stride_height,
+                        size_t stride_width) {
+    return append(std::make_unique<::MaxPool2DLayer>(kernel_height, kernel_width, stride_height,
+                                                     stride_width));
+  }
 
   Model &compile(Optimizer optimizer, Loss loss, float learning_rate, FitOptions options = {}) {
     if (m_output_dim == 0)
@@ -228,12 +241,13 @@ struct DenseSpec {
 };
 
 struct SequentialLayerSpec {
-  enum class Kind { Dense, Conv2D, Flatten };
+  enum class Kind { Dense, Conv2D, Flatten, MaxPool2D };
   Kind kind;
   size_t units = 0;
   Activation activation = ActivationType::LINEAR;
   size_t kernel_height = 0, kernel_width = 0;
   Conv2DOptions options;
+  size_t stride_height = 0, stride_width = 0;
 };
 
 class SequentialBuilder {
@@ -271,6 +285,25 @@ public:
     return *this;
   }
 
+  SequentialBuilder &max_pool2d(size_t kernel_size = 2) {
+    return max_pool2d(kernel_size, kernel_size);
+  }
+
+  SequentialBuilder &max_pool2d(size_t kernel_height, size_t kernel_width) {
+    return max_pool2d(kernel_height, kernel_width, kernel_height, kernel_width);
+  }
+
+  SequentialBuilder &max_pool2d(size_t kernel_height, size_t kernel_width, size_t stride_height,
+                                size_t stride_width) {
+    SequentialLayerSpec spec{SequentialLayerSpec::Kind::MaxPool2D};
+    spec.kernel_height = kernel_height;
+    spec.kernel_width = kernel_width;
+    spec.stride_height = stride_height;
+    spec.stride_width = stride_width;
+    m_layers.push_back(spec);
+    return *this;
+  }
+
   Model build() const {
     if (m_input_shape.empty())
       throw std::logic_error("Sequential model requires input() before build()");
@@ -286,6 +319,10 @@ public:
         break;
       case SequentialLayerSpec::Kind::Flatten:
         model.add_flatten();
+        break;
+      case SequentialLayerSpec::Kind::MaxPool2D:
+        model.add_max_pool2d(layer.kernel_height, layer.kernel_width, layer.stride_height,
+                             layer.stride_width);
         break;
       }
     }
