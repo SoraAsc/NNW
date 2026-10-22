@@ -62,14 +62,21 @@ export class NeuralNetwork {
   private disposed = false;
 
   /** @internal use `createModel` on the NNW instance instead of calling this directly */
-  constructor(private readonly wasm: WasmBinding, inputDimOrHandle: number, takeOwnership = false) {
+  constructor(private readonly wasm: WasmBinding, inputDimOrHandle: number | number[], takeOwnership = false) {
     if (takeOwnership) {
-      if (!inputDimOrHandle) throw new Error("A valid native model handle is required");
+      if (typeof inputDimOrHandle !== "number" || !inputDimOrHandle) throw new Error("A valid native model handle is required");
       this.handle = inputDimOrHandle;
       return;
     }
-    if (!Number.isInteger(inputDimOrHandle) || inputDimOrHandle <= 0) throw new Error("inputDim must be a positive integer");
-    this.handle = wasm.raw._nn_create_model(inputDimOrHandle);
+    const shape = typeof inputDimOrHandle === "number" ? [inputDimOrHandle] : inputDimOrHandle;
+    if (![1, 3].includes(shape.length) || shape.some(v => !Number.isSafeInteger(v) || v <= 0))
+      throw new Error("Input shape must contain one or three positive integers");
+    const ptr = wasm.memory.allocSizeArray(shape);
+    try {
+      this.handle = wasm.raw._nn_create_model_with_shape(ptr, shape.length);
+    } finally {
+      wasm.raw._free(ptr);
+    }
     if (!this.handle) throw this.nativeError("Could not create model");
   }
 
@@ -80,6 +87,39 @@ export class NeuralNetwork {
       throw new Error(`Dense layer units must be a positive integer, got ${units}`);
     this.wasm.raw._nn_add_dense(this.handle, units, resolveActivation(activation));
     this.throwIfNativeError("Could not add dense layer");
+    return this;
+  }
+
+  /** Spatial input uses channel, height, width order; data remains flattened. */
+  addConv2D(filters: number, kernelHeight: number, kernelWidth = kernelHeight,
+            options: { strideHeight?: number; strideWidth?: number;
+                       paddingHeight?: number; paddingWidth?: number } = {},
+            activation: ActivationLike = "linear"): this {
+    this.assertAlive();
+    const { strideHeight = 1, strideWidth = 1, paddingHeight = 0, paddingWidth = 0 } = options;
+    if ([filters, kernelHeight, kernelWidth, strideHeight, strideWidth].some(v => !Number.isSafeInteger(v) || v <= 0) ||
+        [paddingHeight, paddingWidth].some(v => !Number.isSafeInteger(v) || v < 0))
+      throw new Error("Invalid convolution dimensions");
+    this.wasm.raw._nn_add_conv2d(this.handle, filters, kernelHeight, kernelWidth,
+      strideHeight, strideWidth, paddingHeight, paddingWidth, resolveActivation(activation));
+    this.throwIfNativeError("Could not add Conv2D layer");
+    return this;
+  }
+
+  addMaxPool2D(kernelHeight = 2, kernelWidth = kernelHeight,
+               strideHeight = kernelHeight, strideWidth = kernelWidth): this {
+    this.assertAlive();
+    if ([kernelHeight, kernelWidth, strideHeight, strideWidth].some(v => !Number.isSafeInteger(v) || v <= 0))
+      throw new Error("Pooling dimensions must be positive integers");
+    this.wasm.raw._nn_add_max_pool2d(this.handle, kernelHeight, kernelWidth, strideHeight, strideWidth);
+    this.throwIfNativeError("Could not add MaxPool2D layer");
+    return this;
+  }
+
+  addFlatten(): this {
+    this.assertAlive();
+    this.wasm.raw._nn_add_flatten(this.handle);
+    this.throwIfNativeError("Could not add Flatten layer");
     return this;
   }
 

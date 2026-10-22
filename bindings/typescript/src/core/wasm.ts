@@ -13,6 +13,11 @@ export interface EmscriptenModuleLike {
 
   _nn_create_model: (inputDim: number) => number;
   _nn_free_model: (model: number) => void;
+  _nn_create_model_with_shape: (shape: number, rank: number) => number;
+  _nn_add_conv2d: (model: number, filters: number, kh: number, kw: number,
+    sh: number, sw: number, ph: number, pw: number, activation: number) => void;
+  _nn_add_max_pool2d: (model: number, kh: number, kw: number, sh: number, sw: number) => void;
+  _nn_add_flatten: (model: number) => void;
   _nn_add_dense: (model: number, units: number, activation: number) => void;
   _nn_get_input_dim: (model: number) => number;
   _nn_get_output_dim: (model: number) => number;

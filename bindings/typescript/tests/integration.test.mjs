@@ -104,3 +104,27 @@ for (const [actionSpace, outputs, multiDiscreteSizes, actionDim] of [
     } finally { agent.dispose(); actor.dispose(); critic.dispose(); }
   });
 }
+
+test('CNN layers train and preserve predictions after serialization', () => {
+  const model = nnw.createModel([1, 6, 6])
+    .addConv2D(2, 3, 3, {}, 'relu').addMaxPool2D(2).addFlatten().addDense(1, 'sigmoid');
+  const trainer = nnw.createTrainer(model, { optimizer: 'sgd', batchSize: 2 });
+  const x = Array(72).fill(1);
+  try {
+    assert.equal(model.inputDim, 36);
+    assert.equal(model.outputDim, 1);
+    assert.ok(Number.isFinite(trainer.train(x, [0, 1])));
+    const predictions = model.predict(x);
+    const path = join(directory, 'cnn.nnw');
+    model.save(path);
+    const restored = nnw.loadModel(readFileSync(path));
+    try { assert.deepEqual(restored.predict(x), predictions); }
+    finally { restored.dispose(); }
+    assert.equal(predictions.length, 2);
+    assert.ok(predictions.every(Number.isFinite));
+    assert.throws(() => model.addMaxPool2D(0), /positive/);
+  } finally {
+    trainer.dispose();
+    model.dispose();
+  }
+});

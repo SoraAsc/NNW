@@ -38,7 +38,7 @@ export class NNW {
   }
 
   /** Creates a new empty model with the given input dimension. Add layers with `.addDense(...)`. */
-  createModel(inputDim: number): NeuralNetwork {
+  createModel(inputDim: number | number[]): NeuralNetwork {
     return new NeuralNetwork(this.wasm, inputDim);
   }
 
