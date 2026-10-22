@@ -5,17 +5,29 @@ que a API C. A API fluente e a API explícita constroem o mesmo tipo de modelo.
 
 ## Instalação
 
-Compile a biblioteca nativa em um diretório que o loader Python reconhece e
-instale o pacote:
+Para desenvolvimento a partir do repositório:
+
+```sh
+just python-install
+```
+
+O comando compila a biblioteca nativa e instala o pacote no ambiente virtual `.venv`.
+Ative esse ambiente antes de executar seus programas. Para gerar um wheel:
+
+```sh
+just python-package
+```
+
+Também é possível preparar o runtime e instalar manualmente:
 
 ```sh
 cmake -S . -B build-python -DBUILD_EXAMPLES=OFF
 cmake --build build-python --config Release
+python bindings/python/prepare_runtime.py build-python
 python -m pip install -e bindings/python
 ```
 
-O loader procura `nn.so` ou `nn.dll` dentro do pacote e nos diretórios
-`build-python`, `build` e `build-test` da raiz do repositório.
+Os wheels de release atendem Linux x64 e Windows x64; use o arquivo correspondente à plataforma.
 
 ## Construção, treino e inferência
 
@@ -113,7 +125,7 @@ a telemetria histórica reinicia após carregar.
 
 ## PPO
 
-PPO usa modelos actor e critic compilados. Em cada passo, colete ações e valores,
+PPO recebe modelos actor e critic com suas camadas; o agente cria os otimizadores. Em cada passo, colete ações e valores,
 interaja com o ambiente, armazene a transição e treine quando completar o rollout.
 Os arrays têm uma linha por ambiente. O callback recebe losses, entropia,
 época/passo e snapshots copiados dos modelos:

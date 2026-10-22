@@ -1,12 +1,13 @@
-/**
- * Low-level wasm plumbing: module loading + raw memory helpers.
- *
- * Nothing in this file is meant to be imported by end users directly —
- * it's consumed by `src/nn` and `src/rl` to build the friendly public API
- * exposed from `src/index.ts`.
- */
+import { WasmFiles } from "./files.js";
 
 export interface EmscriptenModuleLike {
+  FS: {
+    readFile: (path: string) => Uint8Array;
+    writeFile: (path: string, data: Uint8Array) => void;
+    unlink: (path: string) => void;
+    analyzePath: (path: string) => { exists: boolean };
+  };
+
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
 
@@ -23,16 +24,88 @@ export interface EmscriptenModuleLike {
   _nn_get_layer_tensor_count: (model: number, layer: number) => number;
   _nn_get_layer_name: (model: number, layer: number, output: number, capacity: number) => number;
   _nn_get_layer_description: (model: number, layer: number, output: number, capacity: number) => number;
-  _nn_get_layer_parameter_name: (model: number, layer: number, parameter: number, output: number, capacity: number) => number;
-  _nn_get_layer_gradient_name: (model: number, layer: number, gradient: number, output: number, capacity: number) => number;
-  _nn_get_layer_parameter_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_gradient_data: (model: number, layer: number, parameter: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_parameter_stats: (model: number, layer: number, parameter: number, min: number, max: number, mean: number, stddev: number) => number;
-  _nn_get_layer_gradient_stats: (model: number, layer: number, gradient: number, min: number, max: number, mean: number, stddev: number) => number;
-  _nn_get_layer_input_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_output_data: (model: number, layer: number, count: number, shape: number, capacity: number, rank: number) => number;
-  _nn_get_layer_input_stats: (model: number, layer: number, min: number, max: number, mean: number, stddev: number) => number;
-  _nn_get_layer_output_stats: (model: number, layer: number, min: number, max: number, mean: number, stddev: number) => number;
+  _nn_get_layer_parameter_name: (
+    model: number,
+    layer: number,
+    parameter: number,
+    output: number,
+    capacity: number,
+  ) => number;
+  _nn_get_layer_gradient_name: (
+    model: number,
+    layer: number,
+    gradient: number,
+    output: number,
+    capacity: number,
+  ) => number;
+  _nn_get_layer_parameter_data: (
+    model: number,
+    layer: number,
+    parameter: number,
+    count: number,
+    shape: number,
+    capacity: number,
+    rank: number,
+  ) => number;
+  _nn_get_layer_gradient_data: (
+    model: number,
+    layer: number,
+    parameter: number,
+    count: number,
+    shape: number,
+    capacity: number,
+    rank: number,
+  ) => number;
+  _nn_get_layer_parameter_stats: (
+    model: number,
+    layer: number,
+    parameter: number,
+    min: number,
+    max: number,
+    mean: number,
+    stddev: number,
+  ) => number;
+  _nn_get_layer_gradient_stats: (
+    model: number,
+    layer: number,
+    gradient: number,
+    min: number,
+    max: number,
+    mean: number,
+    stddev: number,
+  ) => number;
+  _nn_get_layer_input_data: (
+    model: number,
+    layer: number,
+    count: number,
+    shape: number,
+    capacity: number,
+    rank: number,
+  ) => number;
+  _nn_get_layer_output_data: (
+    model: number,
+    layer: number,
+    count: number,
+    shape: number,
+    capacity: number,
+    rank: number,
+  ) => number;
+  _nn_get_layer_input_stats: (
+    model: number,
+    layer: number,
+    min: number,
+    max: number,
+    mean: number,
+    stddev: number,
+  ) => number;
+  _nn_get_layer_output_stats: (
+    model: number,
+    layer: number,
+    min: number,
+    max: number,
+    mean: number,
+    stddev: number,
+  ) => number;
   _nn_save_model: (model: number, path: number) => number;
   _nn_load_model: (path: number) => number;
   _nn_export_parameters: (model: number, out: number, count: number) => number;
@@ -103,14 +176,31 @@ export interface EmscriptenModuleLike {
   _rl_qtable_load: (path: number) => number;
   _rl_get_last_error: () => number;
   _rl_clear_last_error: () => void;
+  _rl_save_agent: (agent: number, path: number) => number;
+  _rl_load_agent: (path: number) => number;
   _rl_free_agent: (agent: number) => void;
   _rl_get_agent_qtable: (agent: number) => number;
   _rl_reset_agent_epsilon: (agent: number) => void;
   _rl_notify_agent_episode_end: (agent: number) => void;
   _rl_choose_agent_action: (agent: number, state: number) => number;
-  _rl_update_agent: (agent: number, state: number, action: number, reward: number, nextState: number, done: number) => void;
+  _rl_update_agent: (
+    agent: number,
+    state: number,
+    action: number,
+    reward: number,
+    nextState: number,
+    done: number,
+  ) => void;
+  _rl_get_agent_policy: (agent: number) => number;
   _rl_set_agent_policy: (agent: number, policy: number, epsilon: number) => void;
-  _rl_set_agent_epsilon_decay: (agent: number, start: number, min: number, rate: number, type: number, perStep: number) => number;
+  _rl_set_agent_epsilon_decay: (
+    agent: number,
+    start: number,
+    min: number,
+    rate: number,
+    type: number,
+    perStep: number,
+  ) => number;
   _rl_get_agent_epsilon_decay: (agent: number, config: number) => number;
   _rl_update_agent_epsilon_step: (agent: number) => void;
   _rl_update_agent_epsilon_episode: (agent: number) => void;
@@ -160,11 +250,7 @@ export async function loadWasmModule(): Promise<EmscriptenModuleLike> {
   });
 }
 
-/**
- * Thin RAII-ish helper around the module's linear memory. Every array
- * handed to the wasm side goes through here so allocation/free is never
- * duplicated (and never forgotten) in the higher-level classes.
- */
+/** Allocates and releases buffers shared with the native API. */
 export class WasmMemory {
   constructor(private readonly mod: EmscriptenModuleLike) {}
 
@@ -242,13 +328,14 @@ export class WasmMemory {
 export class WasmBinding {
   readonly memory: WasmMemory;
 
-  private constructor(readonly raw: EmscriptenModuleLike) {
+  private constructor(readonly raw: EmscriptenModuleLike, readonly files: WasmFiles) {
     this.memory = new WasmMemory(raw);
   }
 
   static async create(): Promise<WasmBinding> {
     const raw = await loadWasmModule();
-    return new WasmBinding(raw);
+    const files = await WasmFiles.create(raw);
+    return new WasmBinding(raw, files);
   }
 
   /**

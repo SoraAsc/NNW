@@ -1,9 +1,16 @@
 using NNW.Core.NN;
 using NNW.Core.RL;
 
+if (args.Length == 2)
+{
+    CheckpointExchange.Run(args[0], args[1]);
+    return;
+}
+
 static void Check(bool condition, string message)
 {
-    if (!condition) throw new Exception(message);
+    if (!condition)
+        throw new Exception(message);
 }
 
 using (var model = Model.Create(2))
@@ -14,19 +21,27 @@ using (var model = Model.Create(2))
     float[,] x = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
     float[,] y = { { 0 }, { 1 }, { 1 }, { 0 } };
     int updates = 0;
-    var loss = trainer.Fit(x, y, update => {
-        Check(update.State.TotalParameters == 13, "parameter count");
-        Check(update.State.Layers[0].Parameters[0].Stats != null, "parameter stats");
-        ++updates;
-    });
+    var loss = trainer.Fit(x, y,
+                           update =>
+                           {
+                               Check(update.State.TotalParameters == 13, "parameter count");
+                               Check(update.State.Layers[0].Parameters[0].Stats != null, "parameter stats");
+                               ++updates;
+                           });
     Check(float.IsFinite(loss) && updates > 0, "training callback");
     Check(model.Predict(x).Length == 4, "prediction shape");
     var parameters = model.ExportParameters();
     model.ResetParameters();
     model.ImportParameters(parameters);
     Check(model.ExportParameters().SequenceEqual(parameters), "parameter round trip");
-    try { trainer.Fit(x, new float[5, 1]); throw new Exception("accepted mismatched targets"); }
-    catch (ArgumentException) { }
+    try
+    {
+        trainer.Fit(x, new float[5, 1]);
+        throw new Exception("accepted mismatched targets");
+    }
+    catch (ArgumentException)
+    {
+    }
 }
 
 foreach (var space in Enum.GetValues<ActionSpace>())
@@ -36,16 +51,27 @@ foreach (var space in Enum.GetValues<ActionSpace>())
     actor.AddDense(space == ActionSpace.MultiDiscrete ? 5u : 2u, Activation.LINEAR);
     critic.AddDense(1, Activation.LINEAR);
 #if UNITY_BINDING
-    using var agent = PPOAgent.Create(actor, critic, new PPOAgentConfig {
-        ActionSpace = space, NumEnvs = 1, RolloutSteps = 2, MinibatchSize = 2, Epochs = 1,
-        MultiDiscreteSizes = space == ActionSpace.MultiDiscrete ? new ulong[] { 2, 3 } : null,
-    });
+    using var agent = PPOAgent.Create(
+        actor, critic,
+        new PPOAgentConfig {
+            ActionSpace = space,
+            NumEnvs = 1,
+            RolloutSteps = 2,
+            MinibatchSize = 2,
+            Epochs = 1,
+            MultiDiscreteSizes = space == ActionSpace.MultiDiscrete ? new ulong[] { 2, 3 } : null,
+        });
 #else
-    using var agent = PPOAgent.Create(actor, critic, space, 1, 2, 2, epochs: 1,
-        multiDiscreteSizes: space == ActionSpace.MultiDiscrete ? new ulong[] { 2, 3 } : null);
+    using var agent =
+        PPOAgent.Create(actor, critic, space, 1, 2, 2, epochs: 1,
+                        multiDiscreteSizes: space == ActionSpace.MultiDiscrete ? new ulong[] { 2, 3 } : null);
 #endif
     int updates = 0;
-    agent.SetUpdateCallback(update => { Check(float.IsFinite(update.PolicyLoss), "PPO loss"); ++updates; });
+    agent.SetUpdateCallback(update =>
+                            {
+                                Check(float.IsFinite(update.PolicyLoss), "PPO loss");
+                                ++updates;
+                            });
     float[] states = { 0.1f, 0.2f };
     for (int i = 0; i < 2; ++i)
     {
@@ -76,10 +102,15 @@ using (var agent = QLearningAgent.Create(3, 2, 0.5f))
     agent.Update(0, 1, 2, 1, true);
     Check(agent.ExportQTable()[0, 1] == 1, "Q-learning update");
     string path = Path.GetTempFileName();
-    try {
+    try
+    {
         Check(agent.Save(path), "Q-learning save");
         using var restored = QLearningAgent.Load(path);
         Check(restored.ExportQTable()[0, 1] == 1, "Q-learning restore");
-    } finally { File.Delete(path); }
+    }
+    finally
+    {
+        File.Delete(path);
+    }
 }
 Console.WriteLine("Native binding integration passed");

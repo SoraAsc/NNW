@@ -239,6 +239,14 @@ class QLearningAgent:
             elif done:
                 _ffi.lib.rl_update_agent_epsilon_episode(self._handle)
 
+    @property
+    def policy(self) -> PolicyType:
+        if not self._handle:
+            raise RuntimeError("QLearningAgent is closed")
+        policy = _ffi.lib.rl_get_agent_policy(self._handle)
+        _check_rl_error("Could not read agent policy")
+        return PolicyType(policy)
+
     def set_policy(self, policy: PolicyType, epsilon: float = 0.1) -> None:
         if not 0 <= epsilon <= 1:
             raise ValueError("epsilon must be between zero and one")
@@ -409,7 +417,7 @@ class QLearningAgent:
 
 
 class PPOAgent:
-    """PPO agent over two compiled NNW models. Action/state arrays are batched."""
+    """PPO agent over two NNW models. Action/state arrays are batched."""
 
     def __init__(self, actor: Sequential, critic: Sequential, *, action_space: ActionSpace,
                  num_envs: int, rollout_steps: int, minibatch_size: int,
@@ -419,8 +427,8 @@ class PPOAgent:
                  gae_lambda: float = 0.95, clip_range: float = 0.2,
                  value_loss_coef: float = 0.5, entropy_coef: float = 0.01,
                  max_grad_norm: float = 0.5, epochs: int = 4):
-        if actor._trainer is None or critic._trainer is None:
-            raise ValueError("PPO actor and critic must be compiled")
+        if not actor._handle or not critic._handle:
+            raise ValueError("PPO actor and critic must be open")
         if actor.input_dim != critic.input_dim or actor.input_dim <= 0:
             raise ValueError("PPO actor and critic must have matching state dimensions")
         for name, value in (("num_envs", num_envs), ("rollout_steps", rollout_steps),
@@ -444,8 +452,8 @@ class PPOAgent:
             raise ValueError("learning_rate must be finite and positive")
         if not np.isfinite(gamma) or not np.isfinite(gae_lambda) or not 0 <= gamma <= 1 or not 0 <= gae_lambda <= 1:
             raise ValueError("gamma and gae_lambda must be between zero and one")
-        if not np.isfinite(clip_range) or not 0 < clip_range < 1:
-            raise ValueError("clip_range must be between zero and one")
+        if not np.isfinite(clip_range) or clip_range <= 0:
+            raise ValueError("clip_range must be finite and positive")
         size_array = (ctypes.c_size_t * len(sizes))(*sizes) if sizes else None
         self._handle = _ffi.lib.rl_ppo_create_agent(
             actor._handle, critic._handle, int(self.action_space), size_array, len(sizes),

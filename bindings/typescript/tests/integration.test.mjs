@@ -1,8 +1,13 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { createNNW } from '../dist/index.js';
 
 const nnw = await createNNW();
+const directory = mkdtempSync(join(tmpdir(), "nnw-integration-"));
+after(() => rmSync(directory, { recursive: true, force: true }));
 
 test('training, callbacks, inspection, checkpoints and native errors', () => {
   const model = nnw.createModel(2).addDense(3, 'tanh').addDense(1, 'sigmoid');
@@ -32,7 +37,12 @@ test('training, callbacks, inspection, checkpoints and native errors', () => {
     model.resetParameters();
     nnw.loadCheckpoint(checkpoint, { model });
     assert.deepEqual(model.predict(x), before);
-    model.save('/model.nnw');
+    model.save(join(directory, 'model.nnw'));
+    for (const source of [join(directory, 'model.nnw'), model.serialize(), readFileSync(join(directory, 'model.nnw'))]) {
+      const restored = nnw.loadModel(source);
+      try { assert.deepEqual(restored.predict(x), before); }
+      finally { restored.dispose(); }
+    }
     assert.throws(() => nnw.loadCheckpoint(new ArrayBuffer(0), { model }), /truncated/);
     assert.throws(() => model.addDense(1, 999));
     assert.equal(model.predict(x).length, 4);
@@ -46,6 +56,11 @@ test('Q-learning, epsilon decay, independent tables and persistence', () => {
     agent.update(0, 1, 2, 1, true);
     assert.equal(agent.exportQTable()[1], 1);
     const checkpoint = agent.saveCheckpoint();
+    assert.equal(new TextDecoder().decode(new Uint8Array(checkpoint, 0, 9)), "RLAGENTV1");
+    agent.save(join(directory, "agent.nnw"));
+    const restored = nnw.loadQLearningAgent(join(directory, "agent.nnw"));
+    try { assert.deepEqual(restored.exportQTable(), agent.exportQTable()); }
+    finally { restored.dispose(); }
     agent.importQTable(new Float32Array(6));
     agent.loadCheckpoint(checkpoint);
     assert.equal(agent.exportQTable()[1], 1);
@@ -53,8 +68,8 @@ test('Q-learning, epsilon decay, independent tables and persistence', () => {
   const table = nnw.createQTable(3, 2);
   try {
     table.set(1, 1, 3.5);
-    table.save('/table.nnw');
-    const restored = nnw.loadQTable('/table.nnw');
+    table.save(join(directory, 'table.nnw'));
+    const restored = nnw.loadQTable(join(directory, 'table.nnw'));
     try { assert.equal(restored.get(1, 1), 3.5); }
     finally { restored.dispose(); }
   } finally { table.dispose(); }

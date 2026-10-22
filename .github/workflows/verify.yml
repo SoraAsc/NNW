@@ -51,6 +51,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
       - uses: mymindstorm/setup-emsdk@v15
         with:
           version: latest
@@ -75,3 +81,11 @@ jobs:
           pnpm pack
       - name: Test Unity WebGL bridge against the WASM runtime
         run: node tests/bindings/unity-webgl.test.mjs
+      - name: Test checkpoints exchanged between languages
+        run: |
+          python -m pip install numpy
+          cmake -S . -B build -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON
+          cmake --build build --target nn_checkpoint_exchange --parallel 4
+          dotnet build tests/bindings/csharp/Bindings.csproj
+          dotnet build tests/bindings/unity/UnityBindings.csproj
+          python tests/bindings/checkpoint_exchange.py --build-dir build

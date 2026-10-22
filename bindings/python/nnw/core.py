@@ -183,8 +183,6 @@ class Sequential:
         if not self._handle:
             raise _error("Could not create model")
         self._trainer: int | None = None
-        # ctypes creates the concrete callback type at runtime; Callable is
-        # the correct static annotation for the Python-facing reference.
         self._callback: Callable | None = None
         self._finalizer = weakref.finalize(self, _ffi.lib.nn_free_model, self._handle)
         for layer in layers:
@@ -216,7 +214,7 @@ class Sequential:
             raise ValueError("Cannot compile a model without layers")
         optimizer_value, learning_rate = _optimizer_value(optimizer)
         loss_value = _loss_value(loss)
-        if learning_rate <= 0:
+        if not np.isfinite(learning_rate) or learning_rate <= 0:
             raise ValueError("learning_rate must be greater than zero")
         if not isinstance(epochs, int) or epochs <= 0:
             raise ValueError("epochs must be a positive integer")

@@ -1,0 +1,8 @@
+BasedOnStyle: LLVM
+ColumnLimit: 100
+---
+Language: CSharp
+BasedOnStyle: Microsoft
+ColumnLimit: 110
+NamespaceIndentation: All
+BreakBeforeBraces: Allman

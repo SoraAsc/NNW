@@ -36,7 +36,7 @@ if(EMSCRIPTEN)
     "-sWASM=1"
     "-sALLOW_MEMORY_GROWTH=1"
     "-sEXPORTED_FUNCTIONS=@${CMAKE_CURRENT_SOURCE_DIR}/exported_functions.json"
-    "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8','HEAP32','HEAPU32','ccall','cwrap','UTF8ToString','getExceptionMessage','addFunction','removeFunction']"
+    "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8','HEAP32','HEAPU32','ccall','cwrap','FS','UTF8ToString','getExceptionMessage','addFunction','removeFunction']"
     "-sALLOW_TABLE_GROWTH=1"
     "-fexceptions"
     "--no-entry"
@@ -116,6 +116,8 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
 
   option(BUILD_TESTS "Build NNW tests" ON)
   if(BUILD_TESTS)
+    add_executable(nn_checkpoint_exchange tests/bindings/checkpoint_exchange.cpp)
+    target_link_libraries(nn_checkpoint_exchange PRIVATE nn)
     file(GLOB NNW_TEST_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*_tests.cpp)
     foreach(TEST_FILE ${NNW_TEST_FILES})
       get_filename_component(TEST_NAME ${TEST_FILE} NAME_WE)

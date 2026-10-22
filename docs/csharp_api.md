@@ -60,7 +60,7 @@ Console.WriteLine(agent.Telemetry.AverageReward);
 
 ## PPO
 
-Crie modelos actor e critic, compile-os e passe-os a `PPOAgent.Create`. O ciclo é `CollectStep` → interação com o ambiente → `StoreTransition` → `Train`, com bootstrap para os ambientes. `SetUpdateCallback` recebe losses, entropia, índices da atualização e snapshots de actor/critic. Passar `null` remove o callback.
+Crie modelos actor e critic com `Model.Create`, adicione suas camadas e passe-os a `PPOAgent.Create`. O wrapper C# não tem etapa `compile`: o agente cria seus próprios otimizadores. O ciclo é `CollectStep` → interação com o ambiente → `StoreTransition` → `Train`, com bootstrap para os ambientes. `SetUpdateCallback` recebe losses, entropia, índices da atualização e snapshots de actor/critic. Passar `null` remove o callback.
 
 ## Erros e callbacks
 

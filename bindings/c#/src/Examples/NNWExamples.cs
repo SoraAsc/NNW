@@ -121,8 +121,10 @@ public static class NNWExamples
 
     private static CartPoleState ResetCartPole() => new()
     {
-        X = InitialCartPoleValue(), XDot = InitialCartPoleValue(),
-        Angle = InitialCartPoleValue(), AngleDot = InitialCartPoleValue()
+        X = InitialCartPoleValue(),
+        XDot = InitialCartPoleValue(),
+        Angle = InitialCartPoleValue(),
+        AngleDot = InitialCartPoleValue()
     };
 
     private static bool CartPoleStep(ref CartPoleState state, uint action)

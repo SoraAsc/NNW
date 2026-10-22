@@ -17,11 +17,11 @@ namespace NNW.Interop
 
     internal static class RLInterop
     {
-        #if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_WEBGL && !UNITY_EDITOR
         private const string LIB_NAME = "__Internal";
-        #else
+#else
         private const string LIB_NAME = "nn";
-        #endif
+#endif
 
         public static void ClearError() { rl_clear_last_error(); rl_ppo_clear_last_error(); }
         public static void ThrowIfError(string operation)
@@ -42,22 +42,22 @@ namespace NNW.Interop
         private static extern IntPtr rl_get_last_error();
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         private static extern void rl_clear_last_error();
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr rl_create_qtable(UIntPtr states_num, UIntPtr actions_num);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_free_qtable(IntPtr qtable);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern float rl_get_qtable(IntPtr qtable, UIntPtr state, UIntPtr action);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_qtable(IntPtr qtable, UIntPtr state, UIntPtr action, float value);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr rl_get_qtable_states(IntPtr qtable);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr rl_get_qtable_actions(IntPtr qtable);
 
@@ -70,32 +70,35 @@ namespace NNW.Interop
 
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr rl_create_agent(UIntPtr states_num, UIntPtr actions_num, 
+        public static extern IntPtr rl_create_agent(UIntPtr states_num, UIntPtr actions_num,
                                                      float learning_rate, float discount_factor);
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_free_agent(IntPtr agent);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr rl_choose_agent_action(IntPtr agent, UIntPtr state);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void rl_update_agent(IntPtr agent, UIntPtr state, UIntPtr action, 
+        public static extern void rl_update_agent(IntPtr agent, UIntPtr state, UIntPtr action,
                                                    float reward, UIntPtr next_state, int done);
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern PolicyType rl_get_agent_policy(IntPtr agent);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_agent_policy(IntPtr agent, PolicyType policy_type, float epsilon);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern float rl_get_agent_learning_rate(IntPtr agent);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_agent_learning_rate(IntPtr agent, float lr);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern float rl_get_agent_discount_factor(IntPtr agent);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_set_agent_discount_factor(IntPtr agent, float gamma);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr rl_get_agent_qtable(IntPtr agent);
 
@@ -139,7 +142,7 @@ namespace NNW.Interop
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void rl_notify_agent_episode_end(IntPtr agent);
-        
+
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool rl_set_agent_epsilon_decay(IntPtr agent, double start, double min, double rate, int type, int per_step);

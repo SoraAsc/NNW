@@ -49,7 +49,7 @@ namespace NNW.Core.RL
             RLInterop.ThrowIfError("Could not read Q-table");
             return value;
         }
-        
+
         public void Set(uint state, uint action, float value)
         {
             if (_disposed) throw new ObjectDisposedException("QTable");

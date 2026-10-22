@@ -4,7 +4,15 @@ O pacote Unity está em `bindings/unity` (`com.soraasc.nnw`). As APIs ficam nos 
 
 ## Instalação e plataformas
 
-Adicione o pacote pelo Package Manager usando o repositório NNW ou copie a pasta do pacote para `Packages`. O pacote de release já inclui as bibliotecas nativas em `Runtime/Plugins`; o Unity as importa conforme a plataforma habilitada nos arquivos `.meta`. Para WebGL, a action também inclui a ponte `.jslib`, `nn.js` e `nn.wasm`.
+Adicione o pacote pelo Package Manager com esta URL:
+
+```text
+https://github.com/SoraAsc/NNW.git#unity
+```
+
+Para fixar uma release, substitua `#unity` por `#upm/<tag-da-release>`. O pacote inclui os plugins nativos para Linux/Windows e os arquivos necessários para WebGL.
+
+No desenvolvimento a partir do checkout, copie os binários compilados para `Runtime/Plugins`. Descarte os objetos nativos quando a aplicação terminar de utilizá-los.
 
 ## Rede neural
 
@@ -39,7 +47,7 @@ Descarte `Model` e `Trainer` com `Dispose`/escopo. O trainer mantém uma referê
 
 `QLearningAgent.Create` cria um agente tabular; `ChooseAction` seleciona ações, `Update` recebe transições e `Telemetry` expõe métricas de episódio. Configure decay de epsilon, clipping/normalização de recompensa e modo de avaliação pelos métodos da classe. `NotifyEpisodeEnd` registra término externo, `Reset` limpa a Q-table e reinicia epsilon, e `Save`/`Load` persistem agente e tabela.
 
-`QTable` também pode ser usada sem agente. `PPOAgent.Create` recebe modelos actor/critic compilados. O ciclo coleta ações, armazena transições e treina rollouts; `SetUpdateCallback` entrega métricas e snapshots dos modelos.
+`QTable` também pode ser usada sem agente. `PPOAgent.Create` recebe modelos actor/critic criados com suas camadas e um `PPOAgentConfig`. Não há etapa `compile` no wrapper Unity: o agente cria seus próprios otimizadores. O ciclo coleta ações, armazena transições e treina rollouts; `SetUpdateCallback` entrega métricas e snapshots dos modelos.
 
 ## Erros, callbacks e estado observado
 
@@ -47,4 +55,4 @@ Erros nativos tornam-se exceções .NET. Callbacks são síncronos, na thread qu
 
 A API nativa pode não ter gradientes, ativações ou estatísticas disponíveis antes do treino ou da inferência. Considere esses campos ausentes ao usar `Model.Inspect()`.
 
-No WebGL, callbacks atravessam C#, IL2CPP e JavaScript. A checagem local cobre compilação e sintaxe, mas callbacks, persistência e cópia de snapshots ainda precisam ser exercitados em um build WebGL real no navegador.
+No WebGL, callbacks atravessam C#, IL2CPP e JavaScript. Os testes locais cobrem o runtime C# e a ponte JavaScript com WASM real, incluindo callbacks e transferência de dados. A integração completa com IL2CPP ainda precisa ser exercitada em um build WebGL real no navegador. Antes de usar a API no player WebGL, chame `NNW.Core.NativeLibrary.Initialize()` e aguarde `NNW.Core.NativeLibrary.IsReady()` retornar `true`.

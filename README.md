@@ -4,12 +4,16 @@ NNW is a C++17 library for feed-forward neural networks and reinforcement learni
 
 ## Features
 
-- Dense neural networks with linear, ReLU, sigmoid, and tanh activations.
-- Supervised training with SGD or AdamW and mean squared error.
+- Dense neural networks with linear, ReLU, sigmoid, tanh, and softmax activations.
+- Supervised training with SGD or AdamW and mean squared error or binary cross-entropy.
 - PPO with discrete, continuous, multi-discrete, and multi-binary action spaces.
 - Tabular Q-learning.
 - Model checkpoints and parameter import/export.
 - Native and WebAssembly builds.
+
+The learning features are available in all bindings. Saved models, Q-learning
+agents, and Q-tables can be loaded in another language. See the
+[capability comparison](docs/capabilities.md) for the public API differences.
 
 ## Native build
 
@@ -74,6 +78,10 @@ The build produces a legacy runtime (`nn.js` and `nn.wasm`) and an ES module run
 
 ## TypeScript
 
+The package runs in Node.js through ESM imports and the bundled WebAssembly
+runtime. Node integration tests cover supervised training, Q-learning, and all
+four PPO action spaces. The package does not provide a CommonJS entry point.
+
 ```ts
 import { createNNW } from "nnw";
 
@@ -128,4 +136,6 @@ pushes and pull requests through the verification workflow.
 
 Use `just python-package` to build a wheel with the native runtime included.
 Python wheels are platform-specific and do not depend on the CPython ABI.
-See [verification notes](docs/verification.md) for coverage and limitations.
+`just cross-language-test` exchanges trained models and agents between Python,
+Node, C#, Unity runtime sources, and C/C++. See [verification](docs/verification.md)
+for the commands.

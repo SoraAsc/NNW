@@ -1,24 +1,22 @@
-# Binding TypeScript e WebAssembly
+# TypeScript e JavaScript
 
-O pacote fica em `bindings/typescript`. `createNNW()` carrega o runtime WebAssembly ESM e devolve uma instância para criar modelos, trainers e agentes. Arrays de entrada e saída são planos, em ordem por amostra (`sample-major`).
+A NNW funciona em Node.js e no navegador através de WebAssembly. Use importação ESM. Os arrays são planos e agrupados por amostra.
 
-## Build e verificação
+## Build
 
-Gere os artefatos WASM na raiz do repositório; depois instale e compile o pacote:
+Na raiz do repositório:
 
 ```sh
-emcmake cmake -S . -B build-wasm -DBUILD_EXAMPLES=OFF
-cmake --build build-wasm --config Release
-
-cd bindings/typescript
-pnpm install
-pnpm typecheck
-pnpm build:full
+just typescript-full
 ```
 
-`typecheck` executa `tsc --noEmit`. `build:full` compila os arquivos TypeScript e copia `build-wasm/nn_esm.mjs` e `nn_esm.wasm` para `dist/libs`.
+Para executar os testes:
 
-## Rede e treino
+```sh
+just typescript-test
+```
+
+## Criar e treinar uma rede
 
 ```ts
 import { createNNW } from "nnw";
@@ -36,23 +34,85 @@ const trainer = nnw.createTrainer(model, {
 
 const inputs = [0, 0, 0, 1, 1, 0, 1, 1];
 const targets = [0, 1, 1, 0];
-trainer.train(inputs, targets);
+for (let epoch = 0; epoch < 500; ++epoch) {
+  trainer.train(inputs, targets);
+}
 console.log(model.predict(inputs));
 
+model.save("xor.nnw");
 trainer.dispose();
 model.dispose();
 ```
 
-`model.inspect()` devolve cópias. Ativações e estatísticas de entrada/saída podem ser `null` antes de inferência; gradientes e estatísticas de gradiente podem ser `null` antes de treino.
+No Node, `save(path)` grava o arquivo no disco. O diretório de destino deve existir.
 
-## Q-learning e PPO
+## Carregar e continuar treinando
 
-Use `nnw.createQLearningAgent` para Q-learning tabular ou `nnw.createQTable` para uma tabela independente. `nnw.loadQTable(path)` carrega uma tabela independente. `agent.telemetry` fornece contagem e métricas de episódio. Chame `notifyEpisodeEnd()` quando o ambiente terminar fora de uma transição marcada como terminal. Agentes salvam checkpoints em `ArrayBuffer`; tabelas independentes usam `save(path)`/`loadQTable(path)` no filesystem disponível ao runtime. Sempre chame `dispose()` nos objetos nativos.
+```ts
+const model = nnw.loadModel("xor.nnw");
+console.log(model.predict([0, 1]));
 
-PPO usa modelos actor/critic, `collectStep`, `storeTransition` e `train`. `setUpdateCallback` entrega losses, entropia, época/passo e snapshots copiados; passar `undefined` remove o callback. A build WASM do projeto exporta `addFunction` e `removeFunction` para suportar callbacks.
+const trainer = nnw.createTrainer(model, {
+  optimizer: "adamw",
+  learningRate: 0.01,
+});
+trainer.train(inputs, targets);
+model.save("xor-updated.nnw");
+trainer.dispose();
+model.dispose();
+```
 
-## Erros e limites do runtime
+Os arquivos de modelo são compartilhados com C/C++, Python, C# e Unity. A carga reconstrói a arquitetura e recupera os pesos.
 
-Erros nativos são convertidos em `Error` com a mensagem do canal NN, RL ou PPO. Exceções lançadas em callbacks são guardadas e reapresentadas após `train`, pois não podem atravessar diretamente a fronteira WASM/C++.
+No navegador, carregue bytes de um arquivo ou resposta HTTP:
 
-Salvar por caminho depende do filesystem configurado pelo runtime WASM/host. Em browser, configure um filesystem apropriado ou use os checkpoints em memória da API. Callback, persistência e cópia de snapshots devem também ser verificados no runtime final (browser/Node), não apenas pelo compilador.
+```ts
+const response = await fetch("/models/xor.nnw");
+const model = nnw.loadModel(await response.arrayBuffer());
+const bytes = model.serialize();
+```
+
+`serialize()` devolve um `Uint8Array` que pode ser enviado ao servidor, armazenado ou baixado como arquivo.
+
+## Inspeção e callbacks
+
+`model.inspect()` devolve cópias dos parâmetros, gradientes, ativações e estatísticas. Os dados de entrada/saída podem ser `null` antes da primeira inferência.
+
+```ts
+trainer.train(inputs, targets, (update) => {
+  console.log(update.loss, update.state.totalParameters);
+});
+```
+
+## Q-learning
+
+```ts
+const agent = nnw.createQLearningAgent({ states: 16, actions: 4 });
+agent.setEpsilonDecay(1, 0.02, 0.0002, "exponential", "episode");
+const action = agent.chooseAction(0);
+agent.update(0, action, 1, 1, true);
+console.log(agent.telemetry.averageReward);
+agent.save("agent.nnw");
+agent.dispose();
+
+const restored = nnw.loadQLearningAgent("agent.nnw");
+restored.training = false;
+console.log(restored.chooseAction(0));
+restored.dispose();
+```
+
+O arquivo guarda a Q-table, a política, as configurações e o avanço do decay de epsilon. Use `notifyEpisodeEnd()` para encerramentos externos ao passo terminal. `createQTable` e `loadQTable` atendem tabelas independentes.
+
+Modelos, agentes e Q-tables aceitam arquivos ou bytes na carga e oferecem `serialize()`. Para transferir entre linguagens, use `save`/`serialize` e o carregador correspondente.
+
+## PPO
+
+Crie redes actor e critic e passe-as a `nnw.createPPOAgent`. O ciclo é `collectStep` → interação com o ambiente → `storeTransition` → `train`. São suportados os espaços `discrete`, `continuous`, `multiDiscrete` e `multiBinary`.
+
+`setUpdateCallback` recebe losses, entropia, época/passo e snapshots das redes. Passe `undefined` para remover o callback. `agent.training = false` habilita avaliação determinística.
+
+Para transferir uma política treinada, salve actor e critic com `save` e carregue-os com `loadModel` na aplicação de destino.
+
+## Recursos e erros
+
+Descarte trainers e agentes antes dos modelos que eles utilizam. Chame `dispose()` quando terminar. Erros são lançados como `Error`; exceções de callbacks são reapresentadas depois da chamada de treinamento.

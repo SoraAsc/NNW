@@ -46,6 +46,7 @@ extern "C" {
                        float reward, size_t next_state, int done);
   
   // Policy management
+  API RL_PolicyType rl_get_agent_policy(const RL_Agent* agent);
   API void rl_set_agent_policy(RL_Agent* agent, RL_PolicyType policy_type, float epsilon);
 
   typedef enum { EPS_DECAY_LINEAR = 0, EPS_DECAY_EXPONENTIAL = 1 } EpsilonDecayType;

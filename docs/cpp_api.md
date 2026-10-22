@@ -89,7 +89,7 @@ que pode falhar, consulte a mensagem:
 ```cpp
 nn_add_dense(model, 0, NNW_ACT_RELU);
 const char* error = nn_get_last_error();
-if (error) {
+if (error && error[0]) {
   // registrar ou exibir error
 }
 nn_clear_last_error();

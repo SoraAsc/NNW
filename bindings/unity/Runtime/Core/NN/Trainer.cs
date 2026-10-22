@@ -12,11 +12,11 @@ namespace NNW.Core.NN
         public ulong Step { get; private set; }
         public ModelState State { get; private set; }
         public TrainingUpdate(float loss, ulong epoch, ulong step, ModelState state)
-        { 
-            Loss = loss; 
-            Epoch = epoch; 
-            Step = step; 
-            State = state; 
+        {
+            Loss = loss;
+            Epoch = epoch;
+            Step = step;
+            State = state;
         }
     }
 
@@ -45,7 +45,8 @@ namespace NNW.Core.NN
 
         public static Trainer Create(Model model, Optimizer opt, Loss loss, TrainerConfig cfg)
         {
-            if (model == null) throw new ArgumentNullException("model");
+            if (model == null)
+                throw new ArgumentNullException("model");
             NNInterop.ClearError();
             var nativeCfg = cfg.ToNative();
 
@@ -53,9 +54,8 @@ namespace NNW.Core.NN
             model.NativeHandle.DangerousAddRef(ref added);
             try
             {
-                IntPtr trainerPtr = NNInterop.nn_create_trainer(
-                    model.NativeHandle.DangerousGetHandle(),
-                    opt, loss, ref nativeCfg);
+                IntPtr trainerPtr = NNInterop.nn_create_trainer(model.NativeHandle.DangerousGetHandle(), opt,
+                                                                loss, ref nativeCfg);
 
                 if (trainerPtr == IntPtr.Zero)
                 {
@@ -67,17 +67,21 @@ namespace NNW.Core.NN
             }
             finally
             {
-                if (added) model.NativeHandle.DangerousRelease();
+                if (added)
+                    model.NativeHandle.DangerousRelease();
             }
         }
 
         public float Fit(float[,] X, float[,] Y, Action<TrainingUpdate> callback = null)
         {
             ThrowIfDisposed();
-            if (X == null) throw new ArgumentNullException(nameof(X));
-            if (Y == null) throw new ArgumentNullException(nameof(Y));
+            if (X == null)
+                throw new ArgumentNullException(nameof(X));
+            if (Y == null)
+                throw new ArgumentNullException(nameof(Y));
             if (X.GetLength(0) != Y.GetLength(0))
-                throw new ArgumentException("Inputs and targets must have the same number of samples", nameof(Y));
+                throw new ArgumentException("Inputs and targets must have the same number of samples",
+                                            nameof(Y));
 
             uint nSamples = (uint)X.GetLength(0);
             uint xDim = (uint)X.GetLength(1);
@@ -106,40 +110,41 @@ namespace NNW.Core.NN
                 var context = new CallbackContext { Owner = this, Callback = callback };
                 _callbackContext = GCHandle.Alloc(context);
                 NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), NativeCallback,
-                    GCHandle.ToIntPtr(_callbackContext));
+                                                  GCHandle.ToIntPtr(_callbackContext));
             }
             bool added = false;
             _handle.DangerousAddRef(ref added);
             try
             {
                 NNInterop.ClearError();
-                float loss = NNInterop.nn_train_fit(
-                    _handle.DangerousGetHandle(),
-                    x, new UIntPtr(nSamples), new UIntPtr(xDim),
-                    y, new UIntPtr(yDim)
-                );
-                if (_callbackError != null) throw new InvalidOperationException("Training callback failed", _callbackError);
+                float loss = NNInterop.nn_train_fit(_handle.DangerousGetHandle(), x, new UIntPtr(nSamples),
+                                                    new UIntPtr(xDim), y, new UIntPtr(yDim));
+                if (_callbackError != null)
+                    throw new InvalidOperationException("Training callback failed", _callbackError);
                 NNInterop.ThrowIfError("Could not train model");
                 return loss;
             }
             finally
             {
                 NNInterop.nn_trainer_set_callback(_handle.DangerousGetHandle(), null, IntPtr.Zero);
-                if (_callbackContext.IsAllocated) _callbackContext.Free();
-                if (added) _handle.DangerousRelease();
+                if (_callbackContext.IsAllocated)
+                    _callbackContext.Free();
+                if (added)
+                    _handle.DangerousRelease();
             }
         }
 
         [MonoPInvokeCallback(typeof(NNTrainCallback))]
-        private static void OnNativeUpdate(float loss, UIntPtr epoch, UIntPtr step,
-            IntPtr model, IntPtr userData)
+        private static void OnNativeUpdate(float loss, UIntPtr epoch, UIntPtr step, IntPtr model,
+                                           IntPtr userData)
         {
-            if (userData == IntPtr.Zero) return;
+            if (userData == IntPtr.Zero)
+                return;
             var context = (CallbackContext)GCHandle.FromIntPtr(userData).Target;
             try
             {
                 context.Callback(new TrainingUpdate(loss, epoch.ToUInt64(), step.ToUInt64(),
-                    context.Owner._model.Inspect()));
+                                                    context.Owner._model.Inspect()));
             }
             catch (Exception ex)
             {
@@ -149,17 +154,24 @@ namespace NNW.Core.NN
 
         private void ThrowIfDisposed()
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(Trainer));
+            if (_disposed)
+                throw new ObjectDisposedException(nameof(Trainer));
         }
 
         public void Dispose()
         {
-            if (_disposed) return;
+            if (_disposed)
+                return;
             _disposed = true;
             _handle?.Dispose();
             _handle = null;
-            if (_callbackContext.IsAllocated) _callbackContext.Free();
-            if (_modelRef) { _model.NativeHandle.DangerousRelease(); _modelRef = false; }
+            if (_callbackContext.IsAllocated)
+                _callbackContext.Free();
+            if (_modelRef)
+            {
+                _model.NativeHandle.DangerousRelease();
+                _modelRef = false;
+            }
             GC.SuppressFinalize(this);
         }
     }

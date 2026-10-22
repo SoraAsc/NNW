@@ -581,6 +581,12 @@ mergeInto(LibraryManager.library, {
     NNState.module._rl_update_agent(agent, state, action, reward, next_state, done);
   },
 
+  rl_get_agent_policy__sig: 'ii',
+  rl_get_agent_policy__deps: ['$NNState'],
+  rl_get_agent_policy: function (agent) {
+    return NNState.module._rl_get_agent_policy(agent);
+  },
+
   rl_set_agent_policy__sig: 'viif',
   rl_set_agent_policy__deps: ['$NNState'],
   rl_set_agent_policy: function (agent, policy_type, epsilon) {

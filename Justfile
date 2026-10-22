@@ -81,17 +81,23 @@ typescript-full: wasm
 python-venv:
     if [ ! -x "{{PYTHON}}" ]; then python3 -m venv {{PYTHON_VENV}}; fi
 
-# Build the Python wheel using the project's virtual environment.
-python-package: python-venv native-lib
-    mkdir -p bindings/python/nnw/libs
-    find {{BUILD_DIR}} -maxdepth 3 -type f \( -name nn.so -o -name nn.dll \) -exec cp {} bindings/python/nnw/libs/ \;
+# Build and stage the native runtime for Python.
+python-native:
+    cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
+    cmake --build build-python --config Release --target nn --parallel
+    python3 bindings/python/prepare_runtime.py build-python
+
+# Install the Python binding into the project's virtual environment.
+python-install: python-venv python-native
+    {{PYTHON}} -m pip install -e bindings/python
+
+# Build the Python wheel with its native runtime.
+python-package: python-venv python-native
     {{PYTHON}} -m pip install --upgrade build
     {{PYTHON}} -m build -w bindings/python
 
 # Build the native library and run the Python binding tests.
-python-test:
-    cmake -S . -B build-python -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
-    cmake --build build-python --config Release --target nn --parallel
+python-test: python-native
     PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
 
 # Run TypeScript integration and Unity WebGL bridge checks against fresh WASM.
@@ -103,6 +109,10 @@ typescript-test: typescript-full
 csharp-test: native-lib
     LD_LIBRARY_PATH="$(pwd)/{{BUILD_DIR}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet run --project tests/bindings/csharp/Bindings.csproj
     LD_LIBRARY_PATH="$(pwd)/{{BUILD_DIR}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" dotnet run --project tests/bindings/unity/UnityBindings.csproj
+
+# Exchange trained checkpoints between every binding.
+cross-language-test: typescript-full csharp-test
+    python3 tests/bindings/checkpoint_exchange.py --build-dir {{BUILD_DIR}}
 
 # Remove generated build directories.
 clean:

@@ -5,10 +5,10 @@ namespace NNW.Core.NN
 {
     public sealed class TrainerConfig
     {
-        public ulong Epochs { get; set; } = 500;
-        public ulong BatchSize { get; set; } = 4;
+        public ulong Epochs { get; set; } = 1;
+        public ulong BatchSize { get; set; } = 32;
         public bool Shuffle { get; set; } = true;
-        public float LearningRate { get; set; } = 0.1f;
+        public float LearningRate { get; set; } = 0.001f;
 
         internal NNInterop.NN_TrainerConfig ToNative()
         {

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -15,7 +16,7 @@ namespace {
 constexpr uint64_t max_layers = 10'000;
 constexpr char magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '1', '\0'};
 
-}  // namespace
+} // namespace
 
 void save(const Model &model, size_t input_dim, const std::string &path) {
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -39,18 +40,15 @@ void save(const Model &model, size_t input_dim, const std::string &path) {
     out.write(reinterpret_cast<const char *>(&units), sizeof(units));
     out.write(reinterpret_cast<const char *>(&activation), sizeof(activation));
 
-    for (const auto &[parameter, gradient] :
-         const_cast<Layer *>(ptr.get())->get_parameters())
+    for (const auto &[parameter, gradient] : const_cast<Layer *>(ptr.get())->get_parameters())
       if (parameter)
-        values.insert(values.end(), parameter->data(),
-                      parameter->data() + parameter->numel());
+        values.insert(values.end(), parameter->data(), parameter->data() + parameter->numel());
   }
 
   const uint64_t count = values.size();
 
   out.write(reinterpret_cast<const char *>(&count), sizeof(count));
-  out.write(reinterpret_cast<const char *>(values.data()),
-            values.size() * sizeof(float));
+  out.write(reinterpret_cast<const char *>(values.data()), values.size() * sizeof(float));
   if (!out.good())
     throw std::runtime_error("Could not write model file");
 }
@@ -66,8 +64,8 @@ std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
   in.read(header, sizeof(header));
   in.read(reinterpret_cast<char *>(&input), sizeof(input));
   in.read(reinterpret_cast<char *>(&layers), sizeof(layers));
-  if (!in || std::memcmp(header, magic, sizeof(magic)) != 0 || input == 0 ||
-      layers > max_layers)
+  if (!in || std::memcmp(header, magic, sizeof(magic)) != 0 || input == 0 || layers > max_layers ||
+      input > std::numeric_limits<size_t>::max())
     throw std::runtime_error("Invalid NNW model file");
 
   auto model = std::make_unique<Model>();
@@ -86,17 +84,37 @@ std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
 
   uint64_t count = 0;
   in.read(reinterpret_cast<char *>(&count), sizeof(count));
+  uint64_t expected_count = 0;
+  uint64_t previous_units = input;
+  const uint64_t max_count = std::numeric_limits<size_t>::max() / sizeof(float);
+  for (const auto &[units, activation] : specs) {
+    (void)activation;
+    if (units > max_count || previous_units >= max_count ||
+        units > (max_count - expected_count) / (previous_units + 1)) {
+      throw std::runtime_error("Model dimensions exceed the supported size");
+    }
+    expected_count += units * (previous_units + 1);
+    previous_units = units;
+  }
+  if (!in || count != expected_count)
+    throw std::runtime_error("Model parameter count does not match its architecture");
+
+  const auto parameters_start = in.tellg();
+  in.seekg(0, std::ios::end);
+  if (in.tellg() - parameters_start != static_cast<std::streamoff>(count * sizeof(float)))
+    throw std::runtime_error("Model file has an invalid parameter payload");
+  in.seekg(parameters_start);
+
   std::vector<float> values(static_cast<size_t>(count));
-  in.read(reinterpret_cast<char *>(values.data()),
-          values.size() * sizeof(float));
+  in.read(reinterpret_cast<char *>(values.data()), values.size() * sizeof(float));
   if (!in)
     throw std::runtime_error("Could not read model parameters");
 
   size_t current = static_cast<size_t>(input), offset = 0;
 
   for (const auto &[units, activation] : specs) {
-    model->add_layer(std::make_unique<DenseLayer>(
-        current, units, static_cast<ActivationType>(activation)));
+    model->add_layer(
+        std::make_unique<DenseLayer>(current, units, static_cast<ActivationType>(activation)));
     current = units;
   }
 
@@ -104,8 +122,7 @@ std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
     for (const auto &[parameter, gradient] : ptr->get_parameters()) {
       if (!parameter || offset + parameter->numel() > values.size())
         throw std::runtime_error("Model parameter count does not match file");
-      std::copy(values.begin() + offset,
-                values.begin() + offset + parameter->numel(),
+      std::copy(values.begin() + offset, values.begin() + offset + parameter->numel(),
                 parameter->data());
       offset += parameter->numel();
     }
@@ -117,4 +134,4 @@ std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
   return model;
 }
 
-}  // namespace nnw::serialization
+} // namespace nnw::serialization

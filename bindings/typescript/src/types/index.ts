@@ -60,15 +60,15 @@ export interface PPOStepResult {
 export interface QLearningAgentConfig {
   states: number;
   actions: number;
-  /** @default 0.15 */
+  /** @default 0.1 */
   learningRate?: number;
-  /** @default 0.98 */
+  /** @default 0.99 */
   discountFactor?: number;
-  /** @default 1 */
+  /** @default 0.1 */
   epsilonStart?: number;
-  /** @default 0.02 */
+  /** @default 0 */
   epsilonMin?: number;
-  /** Exponential decay coefficient. @default 0.00002 */
+  /** Decay coefficient. @default 0 */
   epsilonDecay?: number;
   /** @default "step" */
   epsilonDecayInterval?: "step" | "episode";

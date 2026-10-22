@@ -46,6 +46,7 @@
   "_rl_choose_agent_action",
   "_rl_update_agent",
   "_rl_set_agent_policy",
+  "_rl_get_agent_policy",
   "_rl_set_agent_epsilon_decay",
   "_rl_get_agent_epsilon_decay",
   "_rl_update_agent_epsilon_step",

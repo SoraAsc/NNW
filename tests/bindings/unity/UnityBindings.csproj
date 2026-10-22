@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../../../bindings/unity/Runtime/**/*.cs" />
     <Compile Include="../csharp/Program.cs" Link="Program.cs" />
+    <Compile Include="../csharp/CheckpointExchange.cs" Link="CheckpointExchange.cs" />
   </ItemGroup>
 </Project>

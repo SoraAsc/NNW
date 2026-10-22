@@ -4,6 +4,9 @@ import sys
 import importlib.resources as resources
 
 def _load_native():
+    configured_path = os.environ.get("NNW_LIBRARY_PATH")
+    if configured_path:
+        return ctypes.CDLL(configured_path)
     libname = "nn.dll" if sys.platform == "win32" else "nn.so"
     try:
         lib_path = resources.files("nnw").joinpath("libs", libname)
@@ -126,6 +129,8 @@ lib.rl_choose_agent_action.restype = ctypes.c_size_t
 lib.rl_update_agent.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
                                 ctypes.c_float, ctypes.c_size_t, ctypes.c_int]
 lib.rl_update_agent.restype = None
+lib.rl_get_agent_policy.argtypes = [ctypes.c_void_p]
+lib.rl_get_agent_policy.restype = ctypes.c_int
 lib.rl_set_agent_policy.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
 lib.rl_set_agent_policy.restype = None
 lib.rl_set_agent_epsilon_decay.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double,

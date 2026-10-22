@@ -1,3 +1,4 @@
+import type { CheckpointSource } from "./core/files.js";
 import { WasmBinding } from "./core/wasm.js";
 import { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig } from "./nn/index.js";
 import { PPOAgent } from "./rl/index.js";
@@ -11,6 +12,7 @@ import {
 } from "./checkpoint/index.js";
 
 export * from "./types/index.js";
+export type { CheckpointSource } from "./core/files.js";
 export { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig, type TrainingUpdate } from "./nn/index.js";
 export { PPOAgent } from "./rl/index.js";
 export { QLearningAgent, QTable, type QLearningTelemetry } from "./rl/q-learning.js";
@@ -40,7 +42,12 @@ export class NNW {
     return new NeuralNetwork(this.wasm, inputDim);
   }
 
-  /** Creates an MSE trainer for supervised learning. */
+  /** Reconstructs a saved model from a file or checkpoint bytes. */
+  loadModel(source: CheckpointSource): NeuralNetwork {
+    return NeuralNetwork.load(this.wasm, source);
+  }
+
+  /** Creates a trainer for supervised learning. */
   createTrainer(model: NeuralNetwork, config: TrainerConfig = {}): NeuralNetworkTrainer {
     return new NeuralNetworkTrainer(this.wasm, model, config);
   }
@@ -55,14 +62,19 @@ export class NNW {
     return new QLearningAgent(this.wasm, config);
   }
 
+  /** Restores a Q-learning agent, including its policy and exploration settings. */
+  loadQLearningAgent(source: CheckpointSource): QLearningAgent {
+    return QLearningAgent.load(this.wasm, source);
+  }
+
   /** Creates an independent tabular Q-table. */
   createQTable(states: number, actions: number): QTable {
     return QTable.create(this.wasm, states, actions);
   }
 
   /** Loads an independent Q-table from the host/WASM filesystem. */
-  loadQTable(path: string): QTable {
-    return QTable.load(this.wasm, path);
+  loadQTable(source: CheckpointSource): QTable {
+    return QTable.load(this.wasm, source);
   }
 
   /** Serializes a named collection of models into a versioned binary checkpoint. */

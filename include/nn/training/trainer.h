@@ -5,7 +5,7 @@
 #include <random>
 
 struct TrainerConfig {
-  size_t epochs = 10;
+  size_t epochs = 1;
   size_t batch_size = 32;
   bool shuffle = true;
 };

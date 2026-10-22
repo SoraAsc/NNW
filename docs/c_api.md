@@ -61,7 +61,7 @@ NN, RL tabular e PPO têm canais independentes (`nn_get_last_error`, `rl_get_las
 nn_clear_last_error();
 nn_add_dense(model, 0, NNW_ACT_RELU);
 const char* message = nn_get_last_error();
-if (message) { /* copie message se precisar guardá-la */ }
+if (message && message[0]) { /* copie message se precisar guardá-la */ }
 nn_clear_last_error();
 ```
 
