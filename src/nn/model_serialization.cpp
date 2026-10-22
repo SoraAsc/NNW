@@ -1,136 +1,243 @@
 #include "nn/model_serialization.h"
 
+#include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/flatten_layer.h"
+#include "nn/shape.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
-#include <vector>
 
 namespace nnw::serialization {
-
 namespace {
 
 constexpr uint64_t max_layers = 10'000;
-constexpr char magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '1', '\0'};
+constexpr uint64_t max_rank = 16;
+constexpr char dense_magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '1', '\0'};
+constexpr char mixed_magic[8] = {'N', 'N', 'W', 'M', 'O', 'D', '2', '\0'};
+enum class LayerKind : uint32_t { Dense = 1, Conv2D = 2, Flatten = 3 };
+
+struct LayerSpec {
+  LayerKind kind = LayerKind::Dense;
+  size_t units = 0;
+  size_t kernel_height = 0, kernel_width = 0;
+  Conv2DOptions options;
+  ActivationType activation = ActivationType::LINEAR;
+  std::vector<size_t> input_shape;
+};
+
+template <typename Value> void write(std::ostream &out, Value value) {
+  out.write(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+template <typename Value> Value read(std::istream &in) {
+  Value value{};
+  in.read(reinterpret_cast<char *>(&value), sizeof(value));
+  if (!in)
+    throw std::runtime_error("Truncated NNW model file");
+  return value;
+}
+
+size_t read_size(std::istream &in) {
+  const auto value = read<uint64_t>(in);
+  if (value > std::numeric_limits<size_t>::max())
+    throw std::runtime_error("Model dimension exceeds size_t");
+  return static_cast<size_t>(value);
+}
+
+ActivationType read_activation(std::istream &in) {
+  return activation_type_from_code(read<int32_t>(in));
+}
+
+// Validate metadata and payload length before constructing layers or allocating their weights.
+uint64_t add_parameters(uint64_t current, size_t units, size_t fan_in) {
+  const uint64_t max_count =
+      std::min<uint64_t>(std::numeric_limits<size_t>::max() / sizeof(float),
+                         std::numeric_limits<std::streamoff>::max() / sizeof(float));
+  if (units == 0 || fan_in == 0 || fan_in >= max_count || current > max_count ||
+      units > (max_count - current) / (fan_in + 1))
+    throw std::runtime_error("Model dimensions exceed the supported size");
+  return current + units * (fan_in + 1);
+}
+
+bool is_dense_only(const Model &model) {
+  for (const auto &layer : model.layers())
+    if (!dynamic_cast<const DenseLayer *>(layer.get()))
+      return false;
+  return true;
+}
 
 } // namespace
 
-void save(const Model &model, size_t input_dim, const std::string &path) {
+void save(const Model &model, const std::vector<size_t> &input_shape, const std::string &path) {
+  if (input_shape.size() > max_rank || model.layers().size() > max_layers)
+    throw std::runtime_error("Model has too many dimensions or layers");
+  model.infer_output_shape(input_shape);
+  for (const auto &layer : model.layers())
+    if (!dynamic_cast<const DenseLayer *>(layer.get()) &&
+        !dynamic_cast<const Conv2DLayer *>(layer.get()) &&
+        !dynamic_cast<const FlattenLayer *>(layer.get()))
+      throw std::runtime_error("Model contains an unsupported layer");
+
+  const bool legacy = input_shape.size() == 1 && is_dense_only(model);
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out)
     throw std::runtime_error("Could not open model file for writing");
-
-  const uint64_t input = input_dim, layers = model.layers().size();
-
-  out.write(magic, sizeof(magic));
-  out.write(reinterpret_cast<const char *>(&input), sizeof(input));
-  out.write(reinterpret_cast<const char *>(&layers), sizeof(layers));
+  out.write(legacy ? dense_magic : mixed_magic, sizeof(dense_magic));
+  if (legacy) {
+    write<uint64_t>(out, input_shape[0]);
+  } else {
+    write<uint64_t>(out, input_shape.size());
+    for (size_t dimension : input_shape)
+      write<uint64_t>(out, dimension);
+  }
+  write<uint64_t>(out, model.layers().size());
 
   std::vector<float> values;
-
-  for (const auto &ptr : model.layers()) {
-    const auto *dense = dynamic_cast<const DenseLayer *>(ptr.get());
-    if (!dense)
-      throw std::runtime_error("Model contains an unsupported layer");
-    const uint64_t units = dense->output_features();
-    const int32_t activation = static_cast<int32_t>(dense->activation_kind());
-    out.write(reinterpret_cast<const char *>(&units), sizeof(units));
-    out.write(reinterpret_cast<const char *>(&activation), sizeof(activation));
-
-    for (const auto &[parameter, gradient] : const_cast<Layer *>(ptr.get())->get_parameters())
+  for (const auto &layer : model.layers()) {
+    if (const auto *dense = dynamic_cast<const DenseLayer *>(layer.get())) {
+      if (!legacy)
+        write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Dense));
+      write<uint64_t>(out, dense->output_features());
+      write<int32_t>(out, static_cast<int32_t>(dense->activation_kind()));
+    } else if (const auto *conv = dynamic_cast<const Conv2DLayer *>(layer.get())) {
+      write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Conv2D));
+      write<uint64_t>(out, conv->output_channels());
+      write<uint64_t>(out, conv->kernel_height());
+      write<uint64_t>(out, conv->kernel_width());
+      write<uint64_t>(out, conv->options().stride_height);
+      write<uint64_t>(out, conv->options().stride_width);
+      write<uint64_t>(out, conv->options().padding_height);
+      write<uint64_t>(out, conv->options().padding_width);
+      write<int32_t>(out, static_cast<int32_t>(conv->activation_kind()));
+    } else {
+      write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Flatten));
+    }
+    for (const auto &[parameter, gradient] : layer->get_parameters())
       if (parameter)
         values.insert(values.end(), parameter->data(), parameter->data() + parameter->numel());
   }
-
-  const uint64_t count = values.size();
-
-  out.write(reinterpret_cast<const char *>(&count), sizeof(count));
+  write<uint64_t>(out, values.size());
   out.write(reinterpret_cast<const char *>(values.data()), values.size() * sizeof(float));
-  if (!out.good())
+  if (!out)
     throw std::runtime_error("Could not write model file");
 }
 
-std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
+std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_shape) {
   std::ifstream in(path, std::ios::binary);
   if (!in)
     throw std::runtime_error("Could not open model file for reading");
-
   char header[8]{};
-  uint64_t input = 0, layers = 0;
-
   in.read(header, sizeof(header));
-  in.read(reinterpret_cast<char *>(&input), sizeof(input));
-  in.read(reinterpret_cast<char *>(&layers), sizeof(layers));
-  if (!in || std::memcmp(header, magic, sizeof(magic)) != 0 || input == 0 || layers > max_layers ||
-      input > std::numeric_limits<size_t>::max())
+  const bool legacy = std::memcmp(header, dense_magic, sizeof(header)) == 0;
+  if (!in || (!legacy && std::memcmp(header, mixed_magic, sizeof(header)) != 0))
     throw std::runtime_error("Invalid NNW model file");
 
-  auto model = std::make_unique<Model>();
-  std::vector<std::pair<uint64_t, int32_t>> specs;
+  const size_t rank = legacy ? 1 : read_size(in);
+  if (rank == 0 || rank > max_rank)
+    throw std::runtime_error("Invalid input rank in NNW model file");
+  std::vector<size_t> shape(rank);
+  for (size_t &dimension : shape)
+    dimension = read_size(in);
+  feature_count(shape);
+  const auto original_shape = shape;
+  const uint64_t layers = read<uint64_t>(in);
+  if (layers > max_layers)
+    throw std::runtime_error("Too many layers in NNW model file");
 
-  for (uint64_t i = 0; i < layers; ++i) {
-    uint64_t units = 0;
-    int32_t activation = -1;
-    in.read(reinterpret_cast<char *>(&units), sizeof(units));
-    in.read(reinterpret_cast<char *>(&activation), sizeof(activation));
-    if (!in || units == 0 || activation < 0 || activation > 4)
-      throw std::runtime_error("Invalid layer in NNW model file");
-
-    specs.emplace_back(units, activation);
-  }
-
-  uint64_t count = 0;
-  in.read(reinterpret_cast<char *>(&count), sizeof(count));
+  std::vector<LayerSpec> specs;
   uint64_t expected_count = 0;
-  uint64_t previous_units = input;
-  const uint64_t max_count = std::numeric_limits<size_t>::max() / sizeof(float);
-  for (const auto &[units, activation] : specs) {
-    (void)activation;
-    if (units > max_count || previous_units >= max_count ||
-        units > (max_count - expected_count) / (previous_units + 1)) {
-      throw std::runtime_error("Model dimensions exceed the supported size");
+  for (uint64_t i = 0; i < layers; ++i) {
+    LayerSpec spec;
+    spec.input_shape = shape;
+    spec.kind = legacy ? LayerKind::Dense : static_cast<LayerKind>(read<uint32_t>(in));
+    switch (spec.kind) {
+    case LayerKind::Dense:
+      if (shape.size() != 1)
+        throw std::runtime_error("Dense layer requires Flatten before spatial inputs");
+      spec.units = read_size(in);
+      spec.activation = read_activation(in);
+      expected_count = add_parameters(expected_count, spec.units, shape[0]);
+      shape = {spec.units};
+      break;
+    case LayerKind::Conv2D: {
+      spec.units = read_size(in);
+      spec.kernel_height = read_size(in);
+      spec.kernel_width = read_size(in);
+      spec.options.stride_height = read_size(in);
+      spec.options.stride_width = read_size(in);
+      spec.options.padding_height = read_size(in);
+      spec.options.padding_width = read_size(in);
+      spec.activation = read_activation(in);
+      if (spec.activation == ActivationType::SOFTMAX)
+        throw std::runtime_error("Conv2D softmax activation is unsupported");
+      shape = conv2d_output_shape(shape, spec.units, spec.kernel_height, spec.kernel_width,
+                                  spec.options);
+      const size_t fan_in =
+          feature_count({spec.input_shape[0], spec.kernel_height, spec.kernel_width});
+      expected_count = add_parameters(expected_count, spec.units, fan_in);
+      break;
     }
-    expected_count += units * (previous_units + 1);
-    previous_units = units;
+    case LayerKind::Flatten:
+      shape = {feature_count(shape)};
+      break;
+    default:
+      throw std::runtime_error("Unknown layer kind in NNW model file");
+    }
+    specs.push_back(spec);
   }
-  if (!in || count != expected_count)
-    throw std::runtime_error("Model parameter count does not match its architecture");
 
+  const uint64_t count = read<uint64_t>(in);
+  if (count != expected_count)
+    throw std::runtime_error("Model parameter count does not match its architecture");
   const auto parameters_start = in.tellg();
   in.seekg(0, std::ios::end);
   if (in.tellg() - parameters_start != static_cast<std::streamoff>(count * sizeof(float)))
     throw std::runtime_error("Model file has an invalid parameter payload");
   in.seekg(parameters_start);
 
-  std::vector<float> values(static_cast<size_t>(count));
-  in.read(reinterpret_cast<char *>(values.data()), values.size() * sizeof(float));
-  if (!in)
-    throw std::runtime_error("Could not read model parameters");
-
-  size_t current = static_cast<size_t>(input), offset = 0;
-
-  for (const auto &[units, activation] : specs) {
-    model->add_layer(
-        std::make_unique<DenseLayer>(current, units, static_cast<ActivationType>(activation)));
-    current = units;
-  }
-
-  for (const auto &ptr : model->layers())
-    for (const auto &[parameter, gradient] : ptr->get_parameters()) {
-      if (!parameter || offset + parameter->numel() > values.size())
-        throw std::runtime_error("Model parameter count does not match file");
-      std::copy(values.begin() + offset, values.begin() + offset + parameter->numel(),
-                parameter->data());
-      offset += parameter->numel();
+  auto model = std::make_unique<Model>();
+  for (const auto &spec : specs) {
+    switch (spec.kind) {
+    case LayerKind::Dense:
+      model->add_layer(
+          std::make_unique<DenseLayer>(spec.input_shape[0], spec.units, spec.activation));
+      break;
+    case LayerKind::Conv2D:
+      model->add_layer(std::make_unique<Conv2DLayer>(spec.input_shape[0], spec.units,
+                                                     spec.kernel_height, spec.kernel_width,
+                                                     spec.options, spec.activation));
+      break;
+    case LayerKind::Flatten:
+      model->add_layer(std::make_unique<FlattenLayer>());
+      break;
     }
+  }
+  for (const auto &layer : model->layers()) {
+    for (const auto &[parameter, gradient] : layer->get_parameters()) {
+      in.read(reinterpret_cast<char *>(parameter->data()), parameter->numel() * sizeof(float));
+      if (!in)
+        throw std::runtime_error("Could not read model parameters");
+    }
+  }
+  input_shape = original_shape;
+  return model;
+}
 
-  if (offset != values.size())
-    throw std::runtime_error("Model parameter count does not match file");
-  input_dim = static_cast<size_t>(input);
+void save(const Model &model, size_t input_dim, const std::string &path) {
+  save(model, std::vector<size_t>{input_dim}, path);
+}
 
+std::unique_ptr<Model> load(const std::string &path, size_t &input_dim) {
+  std::vector<size_t> input_shape;
+  auto model = load(path, input_shape);
+  if (input_shape.size() != 1 || !is_dense_only(*model))
+    throw std::runtime_error("This model requires the shape-aware loading API");
+  input_dim = input_shape[0];
   return model;
 }
 

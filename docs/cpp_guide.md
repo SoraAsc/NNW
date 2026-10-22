@@ -59,6 +59,40 @@ auto state = model.inspect_state();
 Os dois caminhos produzem o mesmo tipo `nnw::Model` e podem ser misturados com
 `nnw::Tensor` e com o Inspector.
 
+## Convoluções e camadas densas
+
+Informe o formato de uma amostra, sem o eixo do lote. Para uma entrada espacial,
+use `{canais, altura, largura}`:
+
+```cpp
+auto model = nnw::sequential()
+    .input({1, 28, 28})
+    .conv2d(8, 3, 3, nnw::Conv2DOptions{}, nnw::Activation::RELU)
+    .flatten()
+    .dense(1, nnw::Activation::SIGMOID)
+    .build();
+
+model.compile(nnw::AdamW{0.001f}, nnw::BinaryCrossEntropy{});
+nnw::Tensor inputs({4, 1, 28, 28});
+nnw::Tensor targets({4, 1});
+// Preencha inputs e targets com os dados antes de treinar.
+model.fit(inputs, targets);
+model.save("model.nnw");
+
+auto restored = nnw::Model::load("model.nnw");
+auto predictions = restored.predict(inputs);
+```
+
+`Flatten` preserva a ordem dos elementos e transforma os mapas da convolução em
+um vetor por amostra. A construção rejeita uma camada densa ligada diretamente
+a uma saída espacial. A forma passo a passo usa `nnw::Model({1, 28, 28})`,
+`add_conv2d`, `add_flatten` e `add_dense`.
+
+`input_shape()` e `output_shape()` retornam os formatos sem o lote;
+`input_dim()` e `output_dim()` retornam a quantidade de elementos por amostra.
+O arquivo salvo preserva a arquitetura e os parâmetros. Para continuar o treino
+de um modelo carregado, chame `compile` antes de `fit`.
+
 ## Reinforcement learning
 
 A fachada `nnw::Model` foca na rede supervisionada. Para RL nativo, os headers
@@ -84,10 +118,14 @@ exceções C++; a ABI C registra erros nos canais descritos no guia da API C.
 
 ## Formato dos dados
 
-Para treinamento supervisionado, use tensores batched:
+Para treinamento supervisionado com entradas vetoriais, use tensores batched:
 
 - entrada: `{batch, input_dim}`;
 - alvo: `{batch, output_dim}`.
+
+Para entradas espaciais, a entrada é `{batch, canais, altura, largura}`. O alvo
+deve seguir `{batch, ...output_shape()}`: pode ser um vetor após uma camada densa
+ou um tensor espacial quando a última camada é uma convolução.
 
 O número de amostras precisa ser igual nos dois tensores. Para classificação
 binária, use uma saída sigmoid e `BINARY_CROSS_ENTROPY`; para regressão, use uma

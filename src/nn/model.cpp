@@ -1,4 +1,5 @@
 #include "nn/model.h"
+#include "nn/shape.h"
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,13 @@ const TensorView& LayerState::gradient(const std::string& name) const {
 void Model::add_layer(std::unique_ptr<Layer> layer) {
   if (!layer) throw std::invalid_argument("Model::add_layer: layer cannot be null");
   m_layers.push_back(std::move(layer));
+}
+
+std::vector<size_t> Model::infer_output_shape(const std::vector<size_t>& input_shape) const {
+  nnw::feature_count(input_shape);
+  auto shape = input_shape;
+  for (const auto& layer : m_layers) shape = layer->infer_output_shape(shape);
+  return shape;
 }
 
 Tensor Model::forward(const Tensor& input) {

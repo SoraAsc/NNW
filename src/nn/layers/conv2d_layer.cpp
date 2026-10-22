@@ -28,6 +28,13 @@ std::vector<size_t> weight_shape(size_t input_channels, size_t output_channels,
 
 } // namespace
 
+std::vector<size_t> Conv2DLayer::infer_output_shape(const std::vector<size_t> &input_shape) const {
+  if (input_shape.size() != 3 || input_shape[0] != input_channels())
+    throw std::invalid_argument("Conv2DLayer input shape does not match its channels");
+  return nnw::conv2d_output_shape(input_shape, output_channels(), kernel_height(), kernel_width(),
+                                  convolution_options);
+}
+
 Conv2DLayer::Conv2DLayer(size_t input_channels, size_t output_channels, size_t kernel_height,
                          size_t kernel_width, const nnw::Conv2DOptions &options,
                          ActivationType activation_type)

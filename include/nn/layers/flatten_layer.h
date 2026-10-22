@@ -4,6 +4,7 @@
 
 class FlattenLayer : public Layer {
 public:
+  std::vector<size_t> infer_output_shape(const std::vector<size_t> &input_shape) const override;
   // Preserves the batch axis: [batch, ...features] -> [batch, flattened_features].
   Tensor forward(const Tensor &input) override;
   Tensor backward(const Tensor &grad_output) override;

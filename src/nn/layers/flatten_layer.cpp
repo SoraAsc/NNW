@@ -1,7 +1,12 @@
 #include "nn/layers/flatten_layer.h"
+#include "nn/shape.h"
 
 #include <sstream>
 #include <stdexcept>
+
+std::vector<size_t> FlattenLayer::infer_output_shape(const std::vector<size_t> &input_shape) const {
+  return {nnw::feature_count(input_shape)};
+}
 
 Tensor FlattenLayer::forward(const Tensor &input) {
   has_forward = false;

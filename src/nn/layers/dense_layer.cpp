@@ -3,6 +3,14 @@
 #include <random>
 #include <sstream>
 #include <iomanip>
+#include <stdexcept>
+
+std::vector<size_t> DenseLayer::infer_output_shape(const std::vector<size_t>& input_shape) const {
+  if (input_shape != std::vector<size_t>{input_features()})
+    throw std::invalid_argument("DenseLayer requires a vector matching its input features; "
+                                "use Flatten for spatial inputs");
+  return {output_features()};
+}
 
 DenseLayer::DenseLayer(size_t in_features, size_t out_features, ActivationType act_type)
   : weights({out_features, in_features}), biases({out_features}),

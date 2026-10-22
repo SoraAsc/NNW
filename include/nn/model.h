@@ -13,6 +13,7 @@ public:
   Model& operator=(const Model&) = delete;
 
   void add_layer(std::unique_ptr<Layer> layer);
+  std::vector<size_t> infer_output_shape(const std::vector<size_t>& input_shape) const;
   Tensor forward(const Tensor& input); // Forward through all layers (each layer sequentially)
   Tensor backward(const Tensor& grad_output); // Backprop through all layers in reverse order
   void update(float learning_rate); // Apply update to all layers

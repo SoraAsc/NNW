@@ -1,5 +1,6 @@
 #include "nn/conv2d.h"
 #include "nn/backend/tensor_backend.h"
+#include "nn/shape.h"
 
 #include <algorithm>
 #include <limits>
@@ -162,6 +163,21 @@ void accumulate_patch_gradients(const float *columns, float *grad_input,
 }
 
 } // namespace
+
+std::vector<size_t> nnw::conv2d_output_shape(const std::vector<size_t> &input_shape,
+                                             size_t output_channels, size_t kernel_height,
+                                             size_t kernel_width, const Conv2DOptions &options) {
+  if (input_shape.size() != 3 || output_channels == 0 || kernel_height == 0 || kernel_width == 0)
+    throw std::invalid_argument(
+        "Conv2D requires [channels, height, width] and positive filter dimensions");
+  feature_count(input_shape);
+  std::vector<size_t> output{
+      output_channels,
+      output_extent(input_shape[1], kernel_height, options.padding_height, options.stride_height),
+      output_extent(input_shape[2], kernel_width, options.padding_width, options.stride_width)};
+  feature_count(output);
+  return output;
+}
 
 Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bias,
                    const Conv2DOptions &options) {

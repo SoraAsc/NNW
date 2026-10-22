@@ -6,6 +6,7 @@
 
 class Conv2DLayer : public Layer {
 public:
+  std::vector<size_t> infer_output_shape(const std::vector<size_t> &input_shape) const override;
   // Accepts [batch, channels, height, width]; activation is applied elementwise.
   Conv2DLayer(size_t input_channels, size_t output_channels, size_t kernel_height,
               size_t kernel_width, const nnw::Conv2DOptions &options = {},

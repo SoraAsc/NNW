@@ -4,6 +4,7 @@
 
 class DenseLayer : public Layer {
 public:
+  std::vector<size_t> infer_output_shape(const std::vector<size_t>& input_shape) const override;
   DenseLayer(const size_t in_features, const size_t out_features, ActivationType act_type = ActivationType::LINEAR);
   Tensor forward(const Tensor& input) override; // X: [batch_size, in_features] or [in_features] (1D)
   Tensor backward(const Tensor& grad_output) override; // compute gradients and return grad_input

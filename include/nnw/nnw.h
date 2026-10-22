@@ -1,12 +1,16 @@
 #pragma once
 
+#include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/flatten_layer.h"
 #include "nn/loss/loss.h"
 #include "nn/model.h"
 #include "nn/model_serialization.h"
+#include "nn/shape.h"
 #include "nn/training/optimizer/optimizer.h"
 #include "nn/training/trainer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -43,15 +47,17 @@ struct FitOptions {
 
 class Model {
 public:
-  explicit Model(size_t input_dim) : m_input_dim(input_dim) {
-    if (input_dim == 0)
-      throw std::invalid_argument("Model input dimension must be greater than zero");
-  }
+  explicit Model(size_t input_dim) : Model(std::vector<size_t>{input_dim}) {}
+
+  explicit Model(const std::vector<size_t> &input_shape)
+      : m_input_dim(feature_count(input_shape)), m_input_shape(input_shape) {}
 
   Model(Model &&other)
       : m_input_dim(ensure_movable(other)), m_output_dim(other.m_output_dim),
-        m_model(std::move(other.m_model)), m_loss(std::move(other.m_loss)),
-        m_optimizer(std::move(other.m_optimizer)), m_trainer(std::move(other.m_trainer)) {
+        m_input_shape(std::move(other.m_input_shape)),
+        m_output_shape(std::move(other.m_output_shape)), m_model(std::move(other.m_model)),
+        m_loss(std::move(other.m_loss)), m_optimizer(std::move(other.m_optimizer)),
+        m_trainer(std::move(other.m_trainer)) {
     if (m_trainer)
       throw std::logic_error("A compiled Model cannot be moved");
   }
@@ -62,6 +68,8 @@ public:
       throw std::logic_error("A compiled Model cannot be moved");
     m_input_dim = other.m_input_dim;
     m_output_dim = other.m_output_dim;
+    m_input_shape = std::move(other.m_input_shape);
+    m_output_shape = std::move(other.m_output_shape);
     m_model = std::move(other.m_model);
     m_loss = std::move(other.m_loss);
     m_optimizer = std::move(other.m_optimizer);
@@ -73,11 +81,22 @@ public:
   Model &add_dense(size_t units, Activation activation = ActivationType::LINEAR) {
     if (units == 0)
       throw std::invalid_argument("Dense units must be greater than zero");
-    const size_t input = m_output_dim == 0 ? m_input_dim : m_output_dim;
-    m_model.add_layer(std::make_unique<::DenseLayer>(input, units, activation));
-    m_output_dim = units;
-    return *this;
+    const auto &shape = current_shape();
+    if (shape.size() != 1)
+      throw std::invalid_argument("Dense requires vector input; add Flatten after Conv2D");
+    return append(std::make_unique<::DenseLayer>(shape[0], units, activation));
   }
+
+  Model &add_conv2d(size_t filters, size_t kernel_height, size_t kernel_width,
+                    const Conv2DOptions &options = {},
+                    Activation activation = ActivationType::LINEAR) {
+    const auto &shape = current_shape();
+    conv2d_output_shape(shape, filters, kernel_height, kernel_width, options);
+    return append(std::make_unique<::Conv2DLayer>(shape[0], filters, kernel_height, kernel_width,
+                                                  options, activation));
+  }
+
+  Model &add_flatten() { return append(std::make_unique<::FlattenLayer>()); }
 
   Model &compile(Optimizer optimizer, Loss loss, float learning_rate, FitOptions options = {}) {
     if (m_output_dim == 0)
@@ -124,29 +143,32 @@ public:
   Tensor predict(const Tensor &inputs) {
     if (m_output_dim == 0)
       throw std::logic_error("Cannot predict with a model without layers");
-    if (inputs.shape().size() != 2 || inputs.shape()[1] != m_input_dim)
-      throw std::invalid_argument("Prediction input must have shape {batch, input_dim}");
+    if (!matches_batch_shape(inputs, m_input_shape))
+      throw std::invalid_argument("Prediction input shape does not match the model");
     return m_model.forward(inputs);
   }
 
   ModelInfo inspect() const { return m_model.inspect(); }
   ModelState inspect_state() { return m_model.inspect_state(); }
 
-  void save(const std::string &path) const { nnw::serialization::save(m_model, m_input_dim, path); }
+  void save(const std::string &path) const {
+    nnw::serialization::save(m_model, m_input_shape, path);
+  }
 
   static Model load(const std::string &path) {
-    size_t input_dim = 0;
-    std::unique_ptr<::Model> native = nnw::serialization::load(path, input_dim);
-    Model result(input_dim);
+    std::vector<size_t> input_shape;
+    std::unique_ptr<::Model> native = nnw::serialization::load(path, input_shape);
+    Model result(input_shape);
     result.m_model = std::move(*native);
-    result.m_output_dim =
-        result.m_model.layers().empty()
-            ? 0
-            : dynamic_cast<const ::DenseLayer *>(result.m_model.layers().back().get())
-                  ->output_features();
+    if (!result.m_model.layers().empty()) {
+      result.m_output_shape = result.m_model.infer_output_shape(input_shape);
+      result.m_output_dim = feature_count(result.m_output_shape);
+    }
     return result;
   }
 
+  const std::vector<size_t> &input_shape() const { return m_input_shape; }
+  const std::vector<size_t> &output_shape() const { return m_output_shape; }
   size_t input_dim() const { return m_input_dim; }
   size_t output_dim() const { return m_output_dim; }
   ::Model &native() { return m_model; }
@@ -165,15 +187,35 @@ private:
   }
 
   void validate_batch(const Tensor &inputs, const Tensor &targets) const {
-    if (inputs.shape().size() != 2 || targets.shape().size() != 2)
-      throw std::invalid_argument("Training inputs and targets must be 2-D batched tensors");
-    if (inputs.shape()[0] != targets.shape()[0] || inputs.shape()[1] != m_input_dim ||
-        targets.shape()[1] != m_output_dim)
+    if (!matches_batch_shape(inputs, m_input_shape) ||
+        !matches_batch_shape(targets, m_output_shape) || inputs.shape()[0] != targets.shape()[0])
       throw std::invalid_argument("Training tensor dimensions do not match the model");
+  }
+
+  static bool matches_batch_shape(const Tensor &tensor, const std::vector<size_t> &shape) {
+    return tensor.shape().size() == shape.size() + 1 && tensor.shape()[0] > 0 &&
+           std::equal(shape.begin(), shape.end(), tensor.shape().begin() + 1);
+  }
+
+  const std::vector<size_t> &current_shape() const {
+    return m_output_shape.empty() ? m_input_shape : m_output_shape;
+  }
+
+  Model &append(std::unique_ptr<::Layer> layer) {
+    if (m_trainer)
+      throw std::logic_error("Cannot add layers to a compiled model");
+    auto output_shape = layer->infer_output_shape(current_shape());
+    const size_t output_dim = feature_count(output_shape);
+    m_model.add_layer(std::move(layer));
+    m_output_shape = std::move(output_shape);
+    m_output_dim = output_dim;
+    return *this;
   }
 
   size_t m_input_dim;
   size_t m_output_dim = 0;
+  std::vector<size_t> m_input_shape;
+  std::vector<size_t> m_output_shape;
   ::Model m_model;
   std::unique_ptr<::Loss> m_loss;
   std::unique_ptr<::Optimizer> m_optimizer;
@@ -185,34 +227,74 @@ struct DenseSpec {
   Activation activation;
 };
 
+struct SequentialLayerSpec {
+  enum class Kind { Dense, Conv2D, Flatten };
+  Kind kind;
+  size_t units = 0;
+  Activation activation = ActivationType::LINEAR;
+  size_t kernel_height = 0, kernel_width = 0;
+  Conv2DOptions options;
+};
+
 class SequentialBuilder {
 public:
   SequentialBuilder &input(size_t input_dim) {
     if (input_dim == 0)
       throw std::invalid_argument("Model input dimension must be greater than zero");
-    m_input_dim = input_dim;
+    m_input_shape = {input_dim};
+    return *this;
+  }
+
+  SequentialBuilder &input(const std::vector<size_t> &input_shape) {
+    feature_count(input_shape);
+    m_input_shape = input_shape;
     return *this;
   }
 
   SequentialBuilder &dense(size_t units, Activation activation = ActivationType::LINEAR) {
     if (units == 0)
       throw std::invalid_argument("Dense units must be greater than zero");
-    m_layers.push_back({units, activation});
+    m_layers.push_back({SequentialLayerSpec::Kind::Dense, units, activation});
+    return *this;
+  }
+
+  SequentialBuilder &conv2d(size_t filters, size_t kernel_height, size_t kernel_width,
+                            const Conv2DOptions &options = {},
+                            Activation activation = ActivationType::LINEAR) {
+    m_layers.push_back({SequentialLayerSpec::Kind::Conv2D, filters, activation, kernel_height,
+                        kernel_width, options});
+    return *this;
+  }
+
+  SequentialBuilder &flatten() {
+    m_layers.push_back({SequentialLayerSpec::Kind::Flatten});
     return *this;
   }
 
   Model build() const {
-    if (m_input_dim == 0)
+    if (m_input_shape.empty())
       throw std::logic_error("Sequential model requires input() before build()");
-    Model model(m_input_dim);
-    for (const DenseSpec &layer : m_layers)
-      model.add_dense(layer.units, layer.activation);
+    Model model(m_input_shape);
+    for (const auto &layer : m_layers) {
+      switch (layer.kind) {
+      case SequentialLayerSpec::Kind::Dense:
+        model.add_dense(layer.units, layer.activation);
+        break;
+      case SequentialLayerSpec::Kind::Conv2D:
+        model.add_conv2d(layer.units, layer.kernel_height, layer.kernel_width, layer.options,
+                         layer.activation);
+        break;
+      case SequentialLayerSpec::Kind::Flatten:
+        model.add_flatten();
+        break;
+      }
+    }
     return model;
   }
 
 private:
-  size_t m_input_dim = 0;
-  std::vector<DenseSpec> m_layers;
+  std::vector<size_t> m_input_shape;
+  std::vector<SequentialLayerSpec> m_layers;
 };
 
 inline SequentialBuilder sequential() { return {}; }

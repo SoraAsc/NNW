@@ -1,9 +1,14 @@
 #pragma once
 #include "nn/tensor.h"
 #include <string>
+#include <stdexcept>
 
 class Layer {
 public:
+  // Shapes describe one sample, excluding the batch axis.
+  virtual std::vector<size_t> infer_output_shape(const std::vector<size_t>&) const {
+    throw std::logic_error("Shape inference is not implemented for this layer");
+  }
   virtual Tensor forward(const Tensor& input) = 0;
   virtual Tensor backward(const Tensor& grad_output) = 0;
   virtual void update(float learning_rate) = 0;
