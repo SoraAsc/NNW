@@ -1,0 +1,21 @@
+#pragma once
+
+#include "nn/tensor.h"
+
+namespace nnw {
+
+struct Conv2DOptions {
+  size_t stride_height = 1;
+  size_t stride_width = 1;
+  size_t padding_height = 0;
+  size_t padding_width = 0;
+};
+
+// Input: [batch, input_channels, height, width].
+// Weights: [output_channels, input_channels, kernel_height, kernel_width].
+// Bias: [output_channels]. Output keeps the input's batch/channel/spatial order.
+// Filters are applied without flipping, following the usual neural network convention.
+Tensor conv2d(const Tensor &input, const Tensor &weights, const Tensor &bias,
+              const Conv2DOptions &options = {});
+
+} // namespace nnw
