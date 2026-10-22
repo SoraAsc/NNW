@@ -18,4 +18,9 @@ struct Conv2DOptions {
 Tensor conv2d(const Tensor &input, const Tensor &weights, const Tensor &bias,
               const Conv2DOptions &options = {});
 
+// Returns the input gradient and overwrites the supplied weight/bias gradients.
+// Gradient buffers must match the parameter shapes and must not alias the inputs.
+Tensor conv2d_backward(const Tensor &input, const Tensor &weights, const Tensor &grad_output,
+                       Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options = {});
+
 } // namespace nnw

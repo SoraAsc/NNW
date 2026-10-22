@@ -23,6 +23,61 @@ size_t divide_round_up(size_t value, size_t divisor) {
   return value / divisor + (value % divisor != 0);
 }
 
+struct Conv2DGeometry {
+  size_t batch, channels, height, width;
+  size_t filters, kernel_height, kernel_width;
+  size_t output_height, output_width;
+
+  bool uses_input_directly(const nnw::Conv2DOptions &options) const {
+    return kernel_height == 1 && kernel_width == 1 && options.stride_height == 1 &&
+           options.stride_width == 1 && options.padding_height == 0 && options.padding_width == 0;
+  }
+};
+
+Conv2DGeometry geometry_for(const Tensor &input, const Tensor &weights,
+                            const nnw::Conv2DOptions &options) {
+  if (input.shape().size() != 4 || weights.shape().size() != 4)
+    throw std::invalid_argument("Conv2D expects rank-4 input and weights");
+  for (size_t dimension : input.shape())
+    if (dimension == 0)
+      throw std::invalid_argument("Conv2D input dimensions must be positive");
+  for (size_t dimension : weights.shape())
+    if (dimension == 0)
+      throw std::invalid_argument("Conv2D weight dimensions must be positive");
+
+  const auto &shape = input.shape();
+  const size_t batch = shape[0], channels = shape[1], height = shape[2], width = shape[3];
+  const size_t filters = weights.shape()[0];
+  const size_t kernel_height = weights.shape()[2], kernel_width = weights.shape()[3];
+  if (weights.shape()[1] != channels)
+    throw std::invalid_argument("Conv2D input channels do not match weights");
+
+  const size_t output_height =
+      output_extent(height, kernel_height, options.padding_height, options.stride_height);
+  const size_t output_width =
+      output_extent(width, kernel_width, options.padding_width, options.stride_width);
+  return {batch,         channels,     height,        width,       filters,
+          kernel_height, kernel_width, output_height, output_width};
+}
+
+struct ColumnRange {
+  size_t first, end;
+};
+
+ColumnRange valid_columns(size_t kernel_x, size_t width, size_t output_width,
+                          const nnw::Conv2DOptions &options) {
+  const size_t input_end_x = options.padding_width + width;
+  const size_t left_padding =
+      options.padding_width > kernel_x ? options.padding_width - kernel_x : 0;
+  const size_t first = std::min(output_width, divide_round_up(left_padding, options.stride_width));
+  // Valid positions satisfy: padding <= x * stride + kernel_x < input_end_x.
+  const size_t end =
+      kernel_x >= input_end_x
+          ? 0
+          : std::min(output_width, divide_round_up(input_end_x - kernel_x, options.stride_width));
+  return {first, end};
+}
+
 // Each column is one spatial patch; rows follow the flattened filter's order.
 // Only one sample is expanded at a time to keep workspace independent of batch size.
 void extract_patch_columns(const float *sample, float *columns, size_t channels, size_t height,
@@ -31,24 +86,13 @@ void extract_patch_columns(const float *sample, float *columns, size_t channels,
                            const nnw::Conv2DOptions &options) {
   const size_t positions = output_height * output_width;
   const size_t input_end_y = options.padding_height + height;
-  const size_t input_end_x = options.padding_width + width;
   for (size_t channel = 0; channel < channels; ++channel) {
     for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
       for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
         const size_t filter_offset = (channel * kernel_height + kernel_y) * kernel_width + kernel_x;
         float *row = columns + filter_offset * positions;
 
-        // The valid horizontal interval is the same for every output row.
-        const size_t left_padding =
-            options.padding_width > kernel_x ? options.padding_width - kernel_x : 0;
-        const size_t first =
-            std::min(output_width, divide_round_up(left_padding, options.stride_width));
-        // Valid positions satisfy: padding <= x * stride + kernel_x < input_end_x.
-        // Ceil division converts the exclusive input boundary into an exclusive output boundary.
-        const size_t end = kernel_x >= input_end_x
-                               ? 0
-                               : std::min(output_width, divide_round_up(input_end_x - kernel_x,
-                                                                        options.stride_width));
+        const auto [first, end] = valid_columns(kernel_x, width, output_width, options);
         const size_t count = end > first ? end - first : 0;
 
         for (size_t y = 0; y < output_height; ++y) {
@@ -81,37 +125,57 @@ void extract_patch_columns(const float *sample, float *columns, size_t channels,
   }
 }
 
+// Overlapping patches contribute to the same input position, so folding adds rather than copies.
+void accumulate_patch_gradients(const float *columns, float *grad_input,
+                                const Conv2DGeometry &geometry, const nnw::Conv2DOptions &options) {
+  const auto [batch, channels, height, width, filters, kernel_height, kernel_width, output_height,
+              output_width] = geometry;
+  const size_t positions = output_height * output_width;
+  const size_t input_end_y = options.padding_height + height;
+  for (size_t channel = 0; channel < channels; ++channel) {
+    for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
+      for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
+        const auto [first, end] = valid_columns(kernel_x, width, output_width, options);
+        if (end <= first)
+          continue;
+        const size_t count = end - first;
+        const size_t filter_offset = (channel * kernel_height + kernel_y) * kernel_width + kernel_x;
+        const float *row = columns + filter_offset * positions;
+        const size_t input_x = first * options.stride_width + kernel_x - options.padding_width;
+        for (size_t y = 0; y < output_height; ++y) {
+          const size_t padded_y = y * options.stride_height + kernel_y;
+          if (padded_y < options.padding_height || padded_y >= input_end_y)
+            continue;
+          const size_t input_y = padded_y - options.padding_height;
+          float *destination = grad_input + (channel * height + input_y) * width + input_x;
+          const float *source = row + y * output_width + first;
+          if (options.stride_width == 1) {
+            nnw::backend::cpu::add(destination, source, destination, count);
+          } else {
+            for (size_t x = 0; x < count; ++x)
+              destination[x * options.stride_width] += source[x];
+          }
+        }
+      }
+    }
+  }
+}
+
 } // namespace
 
 Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bias,
                    const Conv2DOptions &options) {
-  if (input.shape().size() != 4 || weights.shape().size() != 4 || bias.shape().size() != 1)
-    throw std::invalid_argument("Conv2D expects rank-4 input/weights and rank-1 bias");
-  for (size_t dimension : input.shape())
-    if (dimension == 0)
-      throw std::invalid_argument("Conv2D input dimensions must be positive");
-  for (size_t dimension : weights.shape())
-    if (dimension == 0)
-      throw std::invalid_argument("Conv2D weight dimensions must be positive");
+  const auto geometry = geometry_for(input, weights, options);
+  const auto [batch, channels, height, width, filters, kernel_height, kernel_width, output_height,
+              output_width] = geometry;
+  if (bias.shape() != std::vector<size_t>{filters})
+    throw std::invalid_argument("Conv2D bias size does not match weights");
 
-  const auto &shape = input.shape();
-  const size_t batch = shape[0], channels = shape[1], height = shape[2], width = shape[3];
-  const size_t filters = weights.shape()[0];
-  const size_t kernel_height = weights.shape()[2], kernel_width = weights.shape()[3];
-  if (weights.shape()[1] != channels || bias.shape()[0] != filters)
-    throw std::invalid_argument("Conv2D input channels or bias size do not match weights");
-
-  const size_t output_height =
-      output_extent(height, kernel_height, options.padding_height, options.stride_height);
-  const size_t output_width =
-      output_extent(width, kernel_width, options.padding_width, options.stride_width);
   Tensor output({batch, filters, output_height, output_width});
   const size_t positions = output_height * output_width;
   const size_t filter_size = weights.numel() / filters;
   // A 1x1 filter at stride 1 already sees [channels, positions] in the input layout.
-  const bool use_input_directly = kernel_height == 1 && kernel_width == 1 &&
-                                  options.stride_height == 1 && options.stride_width == 1 &&
-                                  options.padding_height == 0 && options.padding_width == 0;
+  const bool use_input_directly = geometry.uses_input_directly(options);
   // Tensor supports zero-sized dimensions; this path allocates no patch elements.
   Tensor columns({use_input_directly ? 0 : filter_size, positions});
 
@@ -130,4 +194,56 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
                                        filter_size, positions);
   }
   return output;
+}
+
+Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Tensor &grad_output,
+                            Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options) {
+  const auto geometry = geometry_for(input, weights, options);
+  const auto [batch, channels, height, width, filters, kernel_height, kernel_width, output_height,
+              output_width] = geometry;
+  if (grad_output.shape() != std::vector<size_t>{batch, filters, output_height, output_width})
+    throw std::invalid_argument("Conv2D output gradient has an incompatible shape");
+  if (grad_weights.shape() != weights.shape() || grad_bias.shape() != std::vector<size_t>{filters})
+    throw std::invalid_argument("Conv2D parameter gradients have incompatible shapes");
+
+  const size_t positions = output_height * output_width;
+  const size_t filter_size = weights.numel() / filters;
+  const bool use_input_directly = geometry.uses_input_directly(options);
+  Tensor grad_input(input.shape());
+  Tensor columns({use_input_directly ? 0 : filter_size, positions});
+  Tensor transposed_patches({positions, filter_size});
+  Tensor transposed_weights({filter_size, filters});
+  Tensor sample_grad_weights({filters, filter_size});
+  backend::cpu::transpose(weights.data(), transposed_weights.data(), filters, filter_size);
+  grad_weights.zero();
+  grad_bias.zero();
+
+  for (size_t sample = 0; sample < batch; ++sample) {
+    const float *sample_input = input.data() + sample * channels * height * width;
+    const float *sample_grad = grad_output.data() + sample * filters * positions;
+    float *sample_grad_input = grad_input.data() + sample * channels * height * width;
+    const float *patches = sample_input;
+    if (!use_input_directly) {
+      extract_patch_columns(sample_input, columns.data(), channels, height, width, kernel_height,
+                            kernel_width, output_height, output_width, options);
+      patches = columns.data();
+    }
+
+    // dW = dY @ patches^T. Sum contributions from every sample in the batch.
+    backend::cpu::transpose(patches, transposed_patches.data(), filter_size, positions);
+    backend::cpu::matmul(sample_grad, transposed_patches.data(), sample_grad_weights.data(),
+                         filters, positions, filter_size);
+    backend::cpu::add(grad_weights.data(), sample_grad_weights.data(), grad_weights.data(),
+                      weights.numel());
+    for (size_t filter = 0; filter < filters; ++filter)
+      grad_bias.data()[filter] += backend::cpu::sum(sample_grad + filter * positions, positions);
+
+    // dPatches = W^T @ dY. Reuse the patch buffer now that dW no longer needs its values.
+    float *grad_patches = use_input_directly ? sample_grad_input : columns.data();
+    backend::cpu::matmul(transposed_weights.data(), sample_grad, grad_patches, filter_size, filters,
+                         positions);
+    if (!use_input_directly)
+      accumulate_patch_gradients(grad_patches, sample_grad_input, geometry, options);
+  }
+  return grad_input;
 }
