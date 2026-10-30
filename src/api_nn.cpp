@@ -161,6 +161,13 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
 }
 
 size_t nn_get_input_dim(const NN_Model *model) { return model ? model->input_dim : 0; }
+size_t nn_get_input_shape(const NN_Model *model, size_t *out_dims, size_t capacity) {
+  if (!model) return 0;
+  if (out_dims)
+    for (size_t i = 0; i < model->input_shape.size() && i < capacity; ++i)
+      out_dims[i] = model->input_shape[i];
+  return model->input_shape.size();
+}
 size_t nn_get_output_dim(const NN_Model *model) { return model ? model->output_dim : 0; }
 
 size_t nn_get_layer_count(const NN_Model *model) { return model ? model->impl.layers().size() : 0; }

@@ -170,6 +170,9 @@ RL_PPOAgent *rl_ppo_create_agent(NN_Model *actor_model, NN_Model *critic_model,
     agent->policy = std::make_unique<ActorCriticPolicy>(
         *actor_impl, *critic_impl, std::move(distribution), agent->actor_output_dim);
     agent->action_dim = agent->policy->action_dim();
+    std::vector<size_t> input_shape(nn_get_input_shape(actor_model, nullptr, 0));
+    nn_get_input_shape(actor_model, input_shape.data(), input_shape.size());
+    agent->policy->set_input_shape(std::move(input_shape));
   } catch (...) {
     set_ppo_error("Could not create PPO actor-critic policy");
     delete agent;

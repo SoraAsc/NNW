@@ -57,6 +57,8 @@ extern "C" {
   API void nn_clear_last_error(void);
 
   API size_t nn_get_input_dim(const NN_Model* model);
+  // Writes up to `capacity` input dimensions (excluding batch) and returns the rank.
+  API size_t nn_get_input_shape(const NN_Model* model, size_t* out_dims, size_t capacity);
   API size_t nn_get_output_dim(const  NN_Model* model);
   API size_t nn_get_layer_count(const NN_Model* model);
   // Number of parameter tensors owned by a layer (weights, bias, etc.).

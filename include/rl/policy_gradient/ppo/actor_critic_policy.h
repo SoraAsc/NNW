@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 class Model;
 
@@ -39,6 +40,10 @@ public:
       const Tensor& grad_log_prob,
       float entropy_coef) const;
 
+  // States arrive flat as [batch, features]; spatial models (Conv2D) need them reshaped
+  // to [batch, C, H, W] before the forward pass. Rank-1 shapes need no reshaping.
+  void set_input_shape(std::vector<size_t> shape) { input_shape = std::move(shape); }
+
   [[nodiscard]] size_t action_dim() const;
   [[nodiscard]] Model& get_actor() { return actor_net; }
   [[nodiscard]] Model& get_critic() { return critic_net; }
@@ -51,4 +56,7 @@ private:
   Model& critic_net;
   std::unique_ptr<ActionDistribution> distribution;
   size_t actor_output_size;
+  std::vector<size_t> input_shape;
+
+  Tensor model_input(const Tensor& states) const;
 };
