@@ -190,14 +190,6 @@ RL_PPOAgent *rl_ppo_create_agent(NN_Model *actor_model, NN_Model *critic_model,
     return nullptr;
   }
 
-  agent->impl->on_update([agent](const PPOUpdate &update) {
-    if (agent->callback) {
-      agent->callback(update.policy_loss, update.value_loss, update.entropy, update.epoch,
-                      update.step, agent->actor_model, agent->critic_model,
-                      agent->callback_user_data);
-    }
-  });
-
   return agent;
 }
 
@@ -232,6 +224,19 @@ void rl_ppo_set_update_callback(RL_PPOAgent *agent, RL_PPOUpdateCallback callbac
   }
   agent->callback = callback;
   agent->callback_user_data = user_data;
+  // Only hook the agent while a callback is registered: building the update snapshot
+  // (inspect_state of both models) per minibatch is costly and wasted if nobody listens.
+  if (!callback) {
+    agent->impl->on_update(nullptr);
+    return;
+  }
+  agent->impl->on_update([agent](const PPOUpdate &update) {
+    if (agent->callback) {
+      agent->callback(update.policy_loss, update.value_loss, update.entropy, update.epoch,
+                      update.step, agent->actor_model, agent->critic_model,
+                      agent->callback_user_data);
+    }
+  });
 }
 
 void rl_ppo_collect_step(RL_PPOAgent *agent, const float *states, size_t batch_size,
