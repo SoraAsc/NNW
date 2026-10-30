@@ -7,7 +7,8 @@ public:
   std::vector<size_t> infer_output_shape(const std::vector<size_t>& input_shape) const override;
   DenseLayer(const size_t in_features, const size_t out_features, ActivationType act_type = ActivationType::LINEAR);
   Tensor forward(const Tensor& input) override; // X: [batch_size, in_features] or [in_features] (1D)
-  Tensor backward(const Tensor& grad_output) override; // compute gradients and return grad_input
+  Tensor backward(const Tensor& grad_output) override { return backward(grad_output, true); }
+  Tensor backward(const Tensor& grad_output, bool need_input_grad) override; // gradients, grad_input
   void update(float learning_rate) override; // apply update to weights and biases
   void zero_grad() override; // clear stored gradients
   void reset_parameters() override;
@@ -17,6 +18,15 @@ public:
   TensorView output_view() const override;
   std::string info() override;
   std::string detailed_info() override;
+  bool gpu_capable() const override;
+  double gpu_macs(const std::vector<size_t>&) const override {
+    return double(input_features()) * output_features();
+  }
+  nnw::backend::gpu::DeviceArray forward_gpu(const nnw::backend::gpu::DeviceArray& in, size_t batch,
+                                             const std::vector<size_t>& sample_shape) override;
+  nnw::backend::gpu::DeviceArray backward_gpu(const nnw::backend::gpu::DeviceArray& grad,
+                                              size_t batch, bool need_input_grad) override;
+  void materialize_host_caches() override;
   size_t input_features() const;
   size_t output_features() const;
   ActivationType activation_kind() const;
@@ -34,4 +44,9 @@ private:
 
   ActivationType activation_type;
   std::unique_ptr<Activation> activation;
+
+  // Device-side state of the last GPU forward pass (empty when the CPU path ran).
+  nnw::backend::gpu::DeviceArray dev_in, dev_out, dev_weights;
+  size_t dev_batch = 0;
+  bool host_stale = false;
 };

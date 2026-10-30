@@ -1,5 +1,6 @@
 #include "api_nn.h"
 
+#include "nn/backend/gpu_backend.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
@@ -158,6 +159,15 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
   } catch (const std::exception &e) {
     set_error(e.what());
   }
+}
+
+int nn_gpu_available(void) { return nnw::backend::gpu::available() ? 1 : 0; }
+int nn_gpu_enabled(void) { return nnw::backend::gpu::enabled() ? 1 : 0; }
+void nn_gpu_set_enabled(int enabled) { nnw::backend::gpu::set_enabled(enabled != 0); }
+const char *nn_gpu_device_name(void) {
+  static thread_local std::string name;
+  name = nnw::backend::gpu::device_name();
+  return name.c_str();
 }
 
 size_t nn_get_input_dim(const NN_Model *model) { return model ? model->input_dim : 0; }

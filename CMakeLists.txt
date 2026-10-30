@@ -94,6 +94,19 @@ else()
     $<$<CXX_COMPILER_ID:MSVC>:/W4>
   )
 
+  # Optional GPU backend (WebGPU through wgpu-native). Off by default; the CPU path is always
+  # kept and used as the fallback when no suitable device exists.
+  option(NNW_ENABLE_WEBGPU "Accelerate dense/conv layers with WebGPU (wgpu-native)" OFF)
+  if(NNW_ENABLE_WEBGPU)
+    set(WGPU_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wgpu-native" CACHE PATH
+        "Directory with the wgpu-native release (include/ and lib/)")
+    find_library(WGPU_NATIVE_LIB NAMES libwgpu_native.a wgpu_native
+                 PATHS "${WGPU_NATIVE_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
+    target_include_directories(nn PRIVATE "${WGPU_NATIVE_DIR}/include")
+    target_compile_definitions(nn PRIVATE NNW_ENABLE_WEBGPU=1)
+    target_link_libraries(nn PRIVATE "${WGPU_NATIVE_LIB}" ${CMAKE_DL_LIBS} m pthread)
+  endif()
+
   # -----------------------
   # Examples
   # -----------------------

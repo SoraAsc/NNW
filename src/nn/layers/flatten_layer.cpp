@@ -10,6 +10,7 @@ std::vector<size_t> FlattenLayer::infer_output_shape(const std::vector<size_t> &
 
 Tensor FlattenLayer::forward(const Tensor &input) {
   has_forward = false;
+  host_stale = false;
   if (input.shape().size() < 2 || input.numel() == 0)
     throw std::invalid_argument(
         "FlattenLayer expects a nonempty tensor with batch and feature axes");
@@ -22,11 +23,43 @@ Tensor FlattenLayer::forward(const Tensor &input) {
 }
 
 Tensor FlattenLayer::backward(const Tensor &grad_output) {
+  materialize_host_caches();
   if (!has_forward)
     throw std::logic_error("FlattenLayer backward requires a successful forward pass");
   if (grad_output.shape() != output_shape)
     throw std::invalid_argument("FlattenLayer output gradient has an incompatible shape");
   return grad_output.reshape(input_cache.shape());
+}
+
+nnw::backend::gpu::DeviceArray FlattenLayer::forward_gpu(const nnw::backend::gpu::DeviceArray &in,
+                                                         size_t batch,
+                                                         const std::vector<size_t> &sample_shape) {
+  // Row-major data is already flat per sample: only the shape metadata changes.
+  size_t features = 1;
+  for (size_t d : sample_shape)
+    features *= d;
+  if (sample_shape.empty() || in.size() != batch * features)
+    return {};
+  output_shape = {batch, features};
+  dev_shape = {batch};
+  dev_shape.insert(dev_shape.end(), sample_shape.begin(), sample_shape.end());
+  dev_in = in;
+  has_forward = true;
+  host_stale = true;
+  return in;
+}
+
+nnw::backend::gpu::DeviceArray FlattenLayer::backward_gpu(const nnw::backend::gpu::DeviceArray &grad,
+                                                          size_t, bool) {
+  return grad;
+}
+
+void FlattenLayer::materialize_host_caches() {
+  if (!host_stale)
+    return;
+  input_cache = Tensor(dev_shape);
+  nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel());
+  host_stale = false;
 }
 
 // Flatten has no trainable parameters, so optimizer updates and zero_grad are no-ops.
@@ -37,6 +70,7 @@ void FlattenLayer::reset_parameters() {
   input_cache = Tensor();
   output_shape.clear();
   has_forward = false;
+  host_stale = false;
 }
 
 std::vector<std::pair<Tensor *, Tensor *>> FlattenLayer::get_parameters() { return {}; }

@@ -1,4 +1,5 @@
 #include "nn/model.h"
+#include "nn/backend/gpu_backend.h"
 #include "nn/shape.h"
 #include <stdexcept>
 #include <algorithm>
@@ -54,16 +55,82 @@ std::vector<size_t> Model::infer_output_shape(const std::vector<size_t>& input_s
   return shape;
 }
 
+bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
+  namespace gpu = nnw::backend::gpu;
+  if (m_layers.empty() || input.shape().size() < 2 || input.numel() == 0 || !gpu::enabled())
+    return false;
+  const size_t batch = input.shape()[0];
+  const std::vector<size_t> sample_shape(input.shape().begin() + 1, input.shape().end());
+
+  // Only run on the device when every layer can, and the work outweighs the transfers.
+  std::vector<size_t> shape = sample_shape;
+  double macs = 0.0;
+  try {
+    for (const auto& layer : m_layers) {
+      if (!layer->gpu_capable()) return false;
+      macs += layer->gpu_macs(shape);
+      shape = layer->infer_output_shape(shape);
+    }
+  } catch (const std::exception&) {
+    return false;  // let the CPU path report the shape error
+  }
+  if (!gpu::worth_it(macs * static_cast<double>(batch))) return false;
+
+  gpu::DeviceArray x = gpu::upload(input.data(), input.numel());
+  if (!x.valid()) return false;
+  shape = sample_shape;
+  for (const auto& layer : m_layers) {
+    x = layer->forward_gpu(x, batch, shape);
+    if (!x.valid()) return false;
+    shape = layer->infer_output_shape(shape);
+  }
+  std::vector<size_t> out_shape{batch};
+  out_shape.insert(out_shape.end(), shape.begin(), shape.end());
+  Tensor result(out_shape);
+  if (!gpu::download(x, result.data(), result.numel())) return false;
+  output = std::move(result);
+  m_last_forward_gpu = true;
+  m_gpu_batch = batch;
+  m_gpu_sample_shape = sample_shape;
+  return true;
+}
+
 Tensor Model::forward(const Tensor& input) {
+  m_last_forward_gpu = false;
+  {
+    Tensor gpu_output;
+    if (try_forward_gpu(input, gpu_output)) return gpu_output;
+  }
   Tensor output = input;
   for (const auto& layer : m_layers) output = layer->forward(output);
   return output;
 }
 
-Tensor Model::backward(const Tensor& grad_output) {
+Tensor Model::backward_gpu(const Tensor& grad_output, bool need_input_grad) {
+  namespace gpu = nnw::backend::gpu;
+  if (grad_output.shape().empty() || grad_output.shape()[0] != m_gpu_batch)
+    throw std::invalid_argument("Model::backward: gradient batch does not match the last forward");
+  gpu::DeviceArray grad = gpu::upload(grad_output.data(), grad_output.numel());
+  for (size_t i = m_layers.size(); i-- > 0;) {
+    grad = m_layers[i]->backward_gpu(grad, m_gpu_batch, i != 0 || need_input_grad);
+    if (!grad.valid()) throw std::runtime_error("Model::backward: GPU backward pass failed");
+  }
+  Tensor input_grad;
+  if (need_input_grad) {
+    std::vector<size_t> shape{m_gpu_batch};
+    shape.insert(shape.end(), m_gpu_sample_shape.begin(), m_gpu_sample_shape.end());
+    input_grad = Tensor(shape);
+    gpu::schedule_download(grad, input_grad.data(), input_grad.numel());
+  }
+  if (!gpu::flush_downloads()) throw std::runtime_error("Model::backward: GPU readback failed");
+  return input_grad;
+}
+
+Tensor Model::backward(const Tensor& grad_output, bool need_input_grad) {
+  if (m_last_forward_gpu) return backward_gpu(grad_output, need_input_grad);
   Tensor grad = grad_output;
   for (size_t i = m_layers.size(); i-- > 0;) {
-    grad = m_layers[i]->backward(grad);
+    grad = m_layers[i]->backward(grad, i != 0 || need_input_grad);
   }
   return grad;
 }
@@ -77,6 +144,7 @@ void Model::clear_state() {
 }
 
 void Model::reset_parameters() {
+  m_last_forward_gpu = false;
   for (const auto& layer : m_layers) layer->reset_parameters();
 }
 
@@ -106,6 +174,7 @@ ModelInfo Model::inspect() const {
 ModelState Model::inspect_state() {
   ModelState result;
   for (const auto& layer : m_layers) {
+    layer->materialize_host_caches();
     LayerState state;
     state.info.name = layer->info();
     state.info.description = layer->detailed_info();

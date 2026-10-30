@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "nn/backend/gpu_backend.h"
 #include "simd_utils.h"
 
 namespace nnw::backend::cpu {
@@ -189,6 +190,7 @@ namespace nnw::backend::cpu {
 
   void matmul(const float* a, const float* b, float* out,
               std::size_t m, std::size_t k, std::size_t n) {
+    if (nnw::backend::gpu::matmul(a, b, out, m, k, n)) return;
     matmul_impl(a, b, out, m, k, n, nullptr);
   }
 

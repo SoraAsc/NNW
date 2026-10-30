@@ -87,6 +87,13 @@ python-native:
     cmake --build build-python --config Release --target nn --parallel
     python3 bindings/python/prepare_runtime.py build-python
 
+# Build the Python runtime with the optional WebGPU backend (GPU for large dense/conv layers).
+python-native-gpu:
+    ./scripts/fetch_wgpu_native.sh
+    cmake -S . -B build-python -DNNW_ENABLE_WEBGPU=ON -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_BENCHMARKS=OFF
+    cmake --build build-python --config Release --target nn --parallel
+    python3 bindings/python/prepare_runtime.py build-python
+
 # Install the Python binding into the project's virtual environment.
 python-install: python-venv python-native
     {{PYTHON}} -m pip install -e bindings/python

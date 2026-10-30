@@ -236,7 +236,7 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
       Tensor grad_critic_out = grad_val.reshape({B, 1});
 
       for (const auto& layer_ptr : policy.get_critic().layers()) layer_ptr->zero_grad();
-      policy.get_critic().backward(grad_critic_out);
+      policy.get_critic().backward(grad_critic_out, false);
       clip_grad_norm(policy.get_critic(), max_grad_norm);
       critic_optimizer.step();
 
@@ -246,7 +246,7 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
           eval.actor_output, eval.actions_taken, grad_lp, entropy_coef);
 
       for (const auto& layer_ptr : policy.get_actor().layers()) layer_ptr->zero_grad();
-      policy.get_actor().backward(grad_actor_out);
+      policy.get_actor().backward(grad_actor_out, false);
       clip_grad_norm(policy.get_actor(), max_grad_norm);
       actor_optimizer.step();
 

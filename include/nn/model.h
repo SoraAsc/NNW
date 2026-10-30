@@ -15,7 +15,9 @@ public:
   void add_layer(std::unique_ptr<Layer> layer);
   std::vector<size_t> infer_output_shape(const std::vector<size_t>& input_shape) const;
   Tensor forward(const Tensor& input); // Forward through all layers (each layer sequentially)
-  Tensor backward(const Tensor& grad_output); // Backprop through all layers in reverse order
+  // With need_input_grad=false the first layer skips the gradient w.r.t. the model input
+  // and the returned tensor is empty.
+  Tensor backward(const Tensor& grad_output, bool need_input_grad = true); // Backprop through all layers in reverse order
   void update(float learning_rate); // Apply update to all layers
   void clear_state();
   void reset_parameters();
@@ -26,4 +28,12 @@ public:
   ModelState inspect_state();
 private:
   std::vector<std::unique_ptr<Layer>> m_layers;
+
+  // Whole-network GPU execution: the input is uploaded once, every layer runs on the device,
+  // and only the final output (and parameter gradients) come back.
+  bool try_forward_gpu(const Tensor& input, Tensor& output);
+  Tensor backward_gpu(const Tensor& grad_output, bool need_input_grad);
+  bool m_last_forward_gpu = false;
+  size_t m_gpu_batch = 0;
+  std::vector<size_t> m_gpu_sample_shape;
 };

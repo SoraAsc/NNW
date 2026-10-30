@@ -27,6 +27,30 @@ cmake -S . -B build -DBUILD_EXAMPLES=ON
 cmake --build build --config Release
 ```
 
+## GPU acceleration (optional)
+
+Large `Dense` and `Conv2D` layers can run on the GPU through WebGPU ([wgpu-native](https://github.com/gfx-rs/wgpu-native)),
+so the same WGSL kernels work on NVIDIA, AMD, Intel and Apple GPUs (Vulkan, Metal or Direct3D 12).
+It is off by default and falls back to the CPU kernels when no GPU is found or the work is too small.
+
+```sh
+./scripts/fetch_wgpu_native.sh                      # downloads into third_party/wgpu-native
+cmake -S . -B build -DNNW_ENABLE_WEBGPU=ON
+cmake --build build --target nn
+```
+
+`just python-native-gpu` does the same for the Python runtime. In Python, `nnw.gpu_device()` returns the
+active GPU name (or `None`), and `NNW_GPU=0` forces the CPU. Software adapters (llvmpipe) are ignored.
+`NNW_GPU_PROFILE=1` prints per-kernel upload/compute/readback times when the process exits.
+
+When every layer of a model is `Dense`, `Conv2D` or `Flatten` with an elementwise activation, the
+whole network runs on the device: the input is uploaded once, activations stay on the GPU between
+layers and between forward and backward, and only the final output and the parameter gradients
+come back. Models with other layers (pooling, softmax) or small batches use the CPU kernels.
+
+Measured on an RTX 3060 (one PPO update of a two-conv + dense actor/critic on 42x42x2 frames,
+batch 256): 9.3 s on the CPU vs 0.6 s with the GPU. The WebAssembly build does not use the GPU yet.
+
 ## Native C++ API
 
 The native entry point is the C-compatible API in [`include/api_nn.h`](include/api_nn.h),

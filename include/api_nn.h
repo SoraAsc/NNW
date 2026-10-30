@@ -56,6 +56,12 @@ extern "C" {
   API const char* nn_get_last_error(void);
   API void nn_clear_last_error(void);
 
+  // Optional GPU acceleration (needs a build with NNW_ENABLE_WEBGPU=ON and a real GPU).
+  API int nn_gpu_available(void);
+  API int nn_gpu_enabled(void);
+  API void nn_gpu_set_enabled(int enabled);
+  API const char* nn_gpu_device_name(void);  // empty string when unavailable
+
   API size_t nn_get_input_dim(const NN_Model* model);
   // Writes up to `capacity` input dimensions (excluding batch) and returns the rank.
   API size_t nn_get_input_shape(const NN_Model* model, size_t* out_dims, size_t capacity);

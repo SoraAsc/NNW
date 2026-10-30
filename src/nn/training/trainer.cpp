@@ -24,7 +24,7 @@ float Trainer::train_batch(const Tensor& inputs, const Tensor& targets) {
 
   // Backward pass
   Tensor loss_grad = m_loss->backward(predictions, targets);
-  m_model->backward(loss_grad);
+  m_model->backward(loss_grad, false);
 
   m_optimizer->step(); // Update parameters
 

@@ -1,4 +1,5 @@
 #include "nn/conv2d.h"
+#include "nn/backend/gpu_backend.h"
 #include "nn/backend/tensor_backend.h"
 #include "nn/shape.h"
 
@@ -164,6 +165,16 @@ void accumulate_patch_gradients(const float *columns, float *grad_input,
 
 } // namespace
 
+
+namespace {
+nnw::backend::gpu::Conv2DShape gpu_shape(const Conv2DGeometry &g, const nnw::Conv2DOptions &o) {
+  return {g.batch,          g.channels,      g.height,        g.width,
+          g.filters,        g.kernel_height, g.kernel_width,  g.output_height,
+          g.output_width,   o.stride_height, o.stride_width,  o.padding_height,
+          o.padding_width};
+}
+} // namespace
+
 std::vector<size_t> nnw::conv2d_output_shape(const std::vector<size_t> &input_shape,
                                              size_t output_channels, size_t kernel_height,
                                              size_t kernel_width, const Conv2DOptions &options) {
@@ -188,6 +199,9 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
     throw std::invalid_argument("Conv2D bias size does not match weights");
 
   Tensor output({batch, filters, output_height, output_width});
+  if (backend::gpu::conv2d_forward(input.data(), weights.data(), bias.data(), output.data(),
+                                   gpu_shape(geometry, options)))
+    return output;
   const size_t positions = output_height * output_width;
   const size_t filter_size = weights.numel() / filters;
   // A 1x1 filter at stride 1 already sees [channels, positions] in the input layout.
@@ -213,7 +227,8 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
 }
 
 Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Tensor &grad_output,
-                            Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options) {
+                            Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options,
+                            bool need_input_grad) {
   const auto geometry = geometry_for(input, weights, options);
   const auto [batch, channels, height, width, filters, kernel_height, kernel_width, output_height,
               output_width] = geometry;
@@ -222,10 +237,15 @@ Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Te
   if (grad_weights.shape() != weights.shape() || grad_bias.shape() != std::vector<size_t>{filters})
     throw std::invalid_argument("Conv2D parameter gradients have incompatible shapes");
 
+  Tensor grad_input = need_input_grad ? Tensor(input.shape()) : Tensor();
+  if (backend::gpu::conv2d_backward(input.data(), weights.data(), grad_output.data(),
+                                    need_input_grad ? grad_input.data() : nullptr,
+                                    grad_weights.data(), grad_bias.data(),
+                                    gpu_shape(geometry, options)))
+    return grad_input;
   const size_t positions = output_height * output_width;
   const size_t filter_size = weights.numel() / filters;
   const bool use_input_directly = geometry.uses_input_directly(options);
-  Tensor grad_input(input.shape());
   Tensor columns({use_input_directly ? 0 : filter_size, positions});
   Tensor transposed_patches({positions, filter_size});
   Tensor transposed_weights({filter_size, filters});
@@ -237,7 +257,8 @@ Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Te
   for (size_t sample = 0; sample < batch; ++sample) {
     const float *sample_input = input.data() + sample * channels * height * width;
     const float *sample_grad = grad_output.data() + sample * filters * positions;
-    float *sample_grad_input = grad_input.data() + sample * channels * height * width;
+    float *sample_grad_input =
+        need_input_grad ? grad_input.data() + sample * channels * height * width : nullptr;
     const float *patches = sample_input;
     if (!use_input_directly) {
       extract_patch_columns(sample_input, columns.data(), channels, height, width, kernel_height,
@@ -253,6 +274,8 @@ Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Te
                       weights.numel());
     for (size_t filter = 0; filter < filters; ++filter)
       grad_bias.data()[filter] += backend::cpu::sum(sample_grad + filter * positions, positions);
+
+    if (!need_input_grad) continue;
 
     // dPatches = W^T @ dY. Reuse the patch buffer now that dW no longer needs its values.
     float *grad_patches = use_input_directly ? sample_grad_input : columns.data();

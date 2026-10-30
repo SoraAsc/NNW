@@ -1,4 +1,5 @@
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/gpu_activation.h"
 #include "nn/backend/optimizer_backend.h"
 #include <random>
 #include <sstream>
@@ -29,6 +30,7 @@ void DenseLayer::reset_parameters() {
   for (size_t i = 0; i < weights.numel(); ++i) weights.data()[i] = dis(gen);
   for (size_t i = 0; i < biases.numel(); ++i) biases.data()[i] = 0.0f;
   zero_grad();
+  host_stale = false;
 }
 
 DenseLayer::~DenseLayer() {} // Tensors are automatically cleaned up by their destructors
@@ -39,6 +41,7 @@ ActivationType DenseLayer::activation_kind() const { return activation_type; }
 
 Tensor DenseLayer::forward(const Tensor& input) {
   // X: [batch, in]
+  host_stale = false;
   input_cache = input; // Cache input for backward pass
   // X @ W^T -> [batch, in] @ [in, out] = [batch, out]
   Tensor output = Tensor::matmul(input_cache, Tensor::transpose(weights));
@@ -50,7 +53,8 @@ Tensor DenseLayer::forward(const Tensor& input) {
   return output;
 };
 
-Tensor DenseLayer::backward(const Tensor& grad_output) {
+Tensor DenseLayer::backward(const Tensor& grad_output, bool need_input_grad) {
+  materialize_host_caches();
   // grad_output: [batch, out]
   Tensor grad = grad_output;
   if(activation) activation->backward(grad, output_cache); // In-place modify grad based on activation derivative
@@ -59,6 +63,7 @@ Tensor DenseLayer::backward(const Tensor& grad_output) {
   // db = sum over rows of batch/grad_output -> [out]
   grad_biases = Tensor::reduce_sum_rows(grad); // [out_features]
   // dX = grad_output @ W -> [batch, out] @ [out, in] = [batch, in]
+  if (!need_input_grad) return Tensor();
   Tensor grad_input = Tensor::matmul(grad, weights); // [batch_size, in_features]
   return grad_input;
 };
@@ -89,6 +94,63 @@ std::vector<std::pair<Tensor*, Tensor*>> DenseLayer::get_parameters() {
 
 std::vector<std::string> DenseLayer::parameter_names() const {
   return {"weights", "bias"};
+}
+
+bool DenseLayer::gpu_capable() const {
+  nnw::backend::gpu::Act act;
+  return to_gpu_activation(activation_type, act);
+}
+
+nnw::backend::gpu::DeviceArray DenseLayer::forward_gpu(const nnw::backend::gpu::DeviceArray& in,
+                                                       size_t batch,
+                                                       const std::vector<size_t>& sample_shape) {
+  using namespace nnw::backend::gpu;
+  Act act;
+  size_t features = 1;
+  for (size_t d : sample_shape) features *= d;
+  if (!to_gpu_activation(activation_type, act) || features != input_features() ||
+      in.size() != batch * features)
+    return {};
+  DeviceArray w = upload(weights.data(), weights.numel());
+  DeviceArray b = upload(biases.data(), biases.numel());
+  const size_t I = input_features(), O = output_features();
+  // out[b,o] = act(sum_k x[b,k] * W[o,k] + bias[o])
+  DeviceArray out = gemm(in, w, &b, batch, O, I, I, 1, 1, I, act);
+  if (!out.valid()) return {};
+  dev_in = in;
+  dev_out = out;
+  dev_weights = w;
+  dev_batch = batch;
+  host_stale = true;
+  return out;
+}
+
+nnw::backend::gpu::DeviceArray DenseLayer::backward_gpu(const nnw::backend::gpu::DeviceArray& grad,
+                                                        size_t batch, bool need_input_grad) {
+  using namespace nnw::backend::gpu;
+  Act act;
+  if (!dev_in.valid() || batch != dev_batch || !to_gpu_activation(activation_type, act)) return {};
+  const size_t I = input_features(), O = output_features();
+  DeviceArray g = grad;
+  if (act != Act::Linear) g = activation_backward(grad, dev_out, batch * O, act);
+  // dW[o,k] = sum_b g[b,o] * x[b,k];  db[o] = sum_b g[b,o]
+  DeviceArray dw = gemm(g, dev_in, nullptr, O, I, batch, 1, O, I, 1, Act::Linear);
+  DeviceArray db = column_sums(g, batch, O);
+  if (!dw.valid() || !db.valid()) return {};
+  schedule_download(dw, grad_weights.data(), O * I);
+  schedule_download(db, grad_biases.data(), O);
+  if (!need_input_grad) return dev_in;  // placeholder: caller ignores it
+  // dX[b,k] = sum_o g[b,o] * W[o,k]
+  return gemm(g, dev_weights, nullptr, batch, I, O, O, 1, I, 1, Act::Linear);
+}
+
+void DenseLayer::materialize_host_caches() {
+  if (!host_stale) return;
+  input_cache = Tensor({dev_batch, input_features()});
+  output_cache = Tensor({dev_batch, output_features()});
+  nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel());
+  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
+  host_stale = false;
 }
 
 TensorView DenseLayer::input_view() const {

@@ -23,9 +23,10 @@ std::vector<size_t> conv2d_output_shape(const std::vector<size_t> &input_shape,
 Tensor conv2d(const Tensor &input, const Tensor &weights, const Tensor &bias,
               const Conv2DOptions &options = {});
 
-// Returns the input gradient and overwrites the supplied weight/bias gradients.
+// Returns the input gradient (an empty tensor when need_input_grad is false) and overwrites the supplied weight/bias gradients.
 // Gradient buffers must match the parameter shapes and must not alias the inputs.
 Tensor conv2d_backward(const Tensor &input, const Tensor &weights, const Tensor &grad_output,
-                       Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options = {});
+                       Tensor &grad_weights, Tensor &grad_bias, const Conv2DOptions &options = {},
+                       bool need_input_grad = true);
 
 } // namespace nnw
