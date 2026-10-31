@@ -43,6 +43,12 @@ cmake -S . -B build -DNNW_ENABLE_WEBGPU=ON
 cmake --build build --target nn
 ```
 
+The prebuilt packages (Python wheel, NuGet and Unity desktop libraries, and the npm package for
+browsers) are built with the WebGPU backend for Linux x64 and Windows x64, so a GPU can be used
+without compiling anything. It is still off until you switch it on, and it needs a working graphics
+driver (Vulkan on Linux, Direct3D 12 on Windows). Without one the library simply runs on the CPU.
+GPU builds for macOS are not part of the packages yet.
+
 `just python-native-gpu` does the same for the Python runtime. Software adapters (llvmpipe) are
 ignored.
 

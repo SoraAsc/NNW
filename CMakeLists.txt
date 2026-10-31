@@ -139,7 +139,15 @@ else()
                  PATHS "${WGPU_NATIVE_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
     target_include_directories(nn PRIVATE "${WGPU_NATIVE_DIR}/include")
     target_compile_definitions(nn PRIVATE NNW_ENABLE_WEBGPU=1)
-    target_link_libraries(nn PRIVATE "${WGPU_NATIVE_LIB}" ${CMAKE_DL_LIBS} m pthread)
+    if(APPLE)
+      message(FATAL_ERROR "NNW_ENABLE_WEBGPU is not supported on macOS yet")
+    elseif(WIN32)
+      # wgpu-native is a Rust static library. It embeds most Windows import stubs and only asks
+      # the linker for these (plus the default ones such as kernel32).
+      target_link_libraries(nn PRIVATE "${WGPU_NATIVE_LIB}" ws2_32 userenv ntdll bcrypt advapi32)
+    else()
+      target_link_libraries(nn PRIVATE "${WGPU_NATIVE_LIB}" ${CMAKE_DL_LIBS} m pthread)
+    endif()
   endif()
 
   # -----------------------

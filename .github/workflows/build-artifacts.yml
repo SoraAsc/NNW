@@ -25,17 +25,37 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake
 
-      - name: Configure CMake
+      # The library is built with the optional WebGPU backend so that the Python wheel, the
+      # C# package and the Unity package can use a GPU. It stays off until the application
+      # switches it on. The Linux build is required to succeed. The Windows build has not been
+      # verified on a real runner yet, so if it fails the release falls back to a CPU-only
+      # library (with a visible warning) instead of failing.
+      - name: Download wgpu-native (GPU support)
+        shell: bash
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: ./scripts/fetch_wgpu_native.sh
+
+      - name: Configure and build with GPU support
+        id: gpu_build
+        shell: bash
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: |
+          rm -rf build && mkdir -p build && cd build
+          CMAKE_ARGS="-DBUILD_EXAMPLES=OFF -DNNW_ENABLE_WEBGPU=ON"
+          [ "${{ runner.os }}" = "Windows" ] && CMAKE_ARGS="$CMAKE_ARGS -A x64"
+          cmake .. $CMAKE_ARGS
+          cmake --build . --config Release --parallel
+
+      - name: Fall back to a CPU-only build
+        if: steps.gpu_build.outcome == 'failure'
         shell: bash
         run: |
-          mkdir -p build && cd build
+          echo "::warning::The GPU build failed on ${{ runner.os }}: shipping a CPU-only library"
+          rm -rf build && mkdir -p build && cd build
           CMAKE_ARGS="-DBUILD_EXAMPLES=OFF"
           [ "${{ runner.os }}" = "Windows" ] && CMAKE_ARGS="$CMAKE_ARGS -A x64"
           cmake .. $CMAKE_ARGS
-
-      - name: Build C++
-        shell: bash
-        run: cmake --build build --config Release --parallel
+          cmake --build . --config Release --parallel
 
       - name: Copy and rename native library
         shell: bash
