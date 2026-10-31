@@ -9,19 +9,21 @@ if (args.Length == 2)
 
 static void CheckGpuApi()
 {
-    // The CPU-only test library reports "unavailable"; a GPU build reports its device.
-    // Either way the members must agree with each other and toggling must round-trip.
-    bool available = Gpu.IsAvailable;
-    if (!available)
+    // The GPU is optional: a CPU-only library reports it as unavailable, a GPU library reports
+    // its device. Either way it is off until the application turns it on.
+    if (!Gpu.IsAvailable)
     {
         Check(!Gpu.IsEnabled && Gpu.DeviceName == null, "GPU members without a GPU");
         return;
     }
+
+    bool previous = Gpu.IsEnabled;
+    Check(!string.IsNullOrEmpty(Gpu.DeviceName), "GPU device name");
     Gpu.IsEnabled = true;
-    Check(Gpu.IsEnabled && !string.IsNullOrEmpty(Gpu.DeviceName), "GPU device name");
+    Check(Gpu.IsEnabled, "GPU enable");
     Gpu.IsEnabled = false;
-    Check(!Gpu.IsEnabled && Gpu.DeviceName == null, "GPU disable");
-    Gpu.IsEnabled = true;
+    Check(!Gpu.IsEnabled, "GPU disable");
+    Gpu.IsEnabled = previous;
 }
 
 static void Check(bool condition, string message)

@@ -174,3 +174,24 @@ As entradas NumPy podem usar `[batch, canais, altura, largura]` ou `[batch, feat
 Também estão disponíveis `nnw.Conv2D`, `nnw.MaxPool2D` e `nnw.Flatten`.
 
 Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
+
+## GPU (opcional)
+
+Camadas `Dense` e `Conv2D` grandes podem rodar na GPU quando a biblioteca nativa foi compilada com
+`NNW_ENABLE_WEBGPU=ON` (`just python-native-gpu`). A CPU é o padrão: a GPU só é usada depois que
+você a liga.
+
+```python
+import nnw
+
+print(nnw.gpu_available())   # há suporte e um dispositivo utilizável?
+print(nnw.gpu_device())      # nome da GPU, ou None
+nnw.set_gpu_enabled(True)    # usar a GPU
+print(nnw.gpu_enabled())     # True só se houver GPU
+nnw.set_gpu_enabled(False)   # voltar à CPU
+```
+
+`NNW_GPU=1` no ambiente liga a GPU na partida do processo. Modelos com camadas sem kernel de GPU
+(como `max_pool2d`) e lotes pequenos continuam na CPU, e os resultados da GPU coincidem com os
+da CPU dentro da precisão de ponto flutuante.
+

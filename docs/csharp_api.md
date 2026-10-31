@@ -85,21 +85,21 @@ Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, 
 ## GPU (opcional)
 
 Camadas `Dense` e `Conv2D` grandes podem rodar na GPU (WebGPU). Isso exige uma biblioteca nativa
-compilada com `-DNNW_ENABLE_WEBGPU=ON` (veja o README) e uma GPU real; sem isso tudo roda na CPU e
-os membros abaixo apenas informam que a GPU não está disponível. Os modelos não mudam: o mesmo
-código C# usa a GPU automaticamente quando ela está ativa.
+compilada com `-DNNW_ENABLE_WEBGPU=ON` (veja o README) e uma GPU. A CPU é o padrão: nada usa a
+GPU até você ligá-la, e sem suporte os membros abaixo apenas informam que ela não existe. Os
+modelos não mudam.
 
 ```csharp
 using NNW.Core.NN;
 
-Console.WriteLine(Gpu.IsAvailable);          // a biblioteca tem GPU e encontrou um dispositivo
-Console.WriteLine(Gpu.DeviceName ?? "CPU");  // nome da GPU em uso, ou null na CPU
+Console.WriteLine(Gpu.IsAvailable);          // há suporte e um dispositivo utilizável?
+Console.WriteLine(Gpu.DeviceName ?? "nenhum"); // nome da GPU, ou null
 
-Gpu.IsEnabled = false;  // força os kernels de CPU (por exemplo, para comparar resultados)
-Gpu.IsEnabled = true;   // volta a usar a GPU, se disponível
+Gpu.IsEnabled = true;   // usar a GPU (sem efeito se não houver)
+Gpu.IsEnabled = false;  // voltar à CPU
 ```
 
-A variável de ambiente `NNW_GPU=0` define o valor inicial como desligado. Apenas modelos cujas
+A variável de ambiente `NNW_GPU=1` liga a GPU na partida do processo. Apenas modelos cujas
 camadas sejam `Dense`, `Conv2D` e `Flatten` com ativação elementwise usam a GPU, e só com lotes
-grandes o bastante para compensar a transferência. O exemplo `dotnet run --project bindings/c# -- gpu`
-compara o tempo de uma predição na CPU e na GPU.
+grandes o bastante para compensar a transferência. O exemplo
+`dotnet run --project bindings/c# -- gpu` mostra o estado e compara as predições da CPU e da GPU.

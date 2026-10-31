@@ -14,7 +14,7 @@ public static class NNWExamples
             Console.WriteLine("  1. XOR supervised learning");
             Console.WriteLine("  2. Q-learning corridor");
             Console.WriteLine("  3. Discrete PPO rollout");
-            Console.WriteLine("  4. CPU vs GPU forward pass");
+            Console.WriteLine("  4. CPU and GPU predictions");
             Console.Write("Example [1-4]: ");
             choice = Console.ReadLine()?.Trim().ToLowerInvariant() ?? "";
         }
@@ -37,7 +37,8 @@ public static class NNWExamples
     private static void RunGpu()
     {
         Console.WriteLine($"GPU available: {Gpu.IsAvailable}");
-        Console.WriteLine($"GPU in use:    {Gpu.DeviceName ?? "none (CPU kernels)"}");
+        Console.WriteLine($"GPU device:    {Gpu.DeviceName ?? "none"}");
+        Console.WriteLine($"GPU enabled:   {Gpu.IsEnabled} (the CPU is the default)");
 
         using var model = Model.Create(2, 42, 42);
         model.AddConv2D(32, 5, 5, Activation.RELU, strideHeight: 2, strideWidth: 2);
@@ -47,22 +48,29 @@ public static class NNWExamples
         model.AddDense(10, Activation.LINEAR);
 
         const int batch = 64;
-        var input = new float[batch, 2 * 42 * 42];
+        const int features = 2 * 42 * 42;
+        var input = new float[batch, features];
         var random = new Random(1);
         for (int i = 0; i < batch; i++)
-            for (int j = 0; j < 2 * 42 * 42; j++)
+            for (int j = 0; j < features; j++)
                 input[i, j] = (float)random.NextDouble();
 
-        foreach (bool useGpu in new[] { false, true })
-        {
-            if (useGpu && !Gpu.IsAvailable) break;
-            Gpu.IsEnabled = useGpu;
-            model.Predict(input);  // warm-up (pipelines are compiled on first use)
-            var timer = System.Diagnostics.Stopwatch.StartNew();
-            for (int i = 0; i < 20; i++) model.Predict(input);
-            Console.WriteLine($"{(useGpu ? "GPU" : "CPU")}: {timer.Elapsed.TotalMilliseconds / 20:F2} ms per forward pass (batch {batch})");
-        }
+        Gpu.IsEnabled = false;
+        float[,] cpuOutput = model.Predict(input);
+        Console.WriteLine("Predicted a batch on the CPU.");
+
+        if (!Gpu.IsAvailable)
+            return;
+
         Gpu.IsEnabled = true;
+        float[,] gpuOutput = model.Predict(input);
+        Gpu.IsEnabled = false;
+
+        float largestDifference = 0;
+        for (int i = 0; i < batch; i++)
+            for (int j = 0; j < 10; j++)
+                largestDifference = Math.Max(largestDifference, Math.Abs(cpuOutput[i, j] - gpuOutput[i, j]));
+        Console.WriteLine($"Predicted the same batch on the GPU; largest difference: {largestDifference:E2}");
     }
 
     private static void RunXor()

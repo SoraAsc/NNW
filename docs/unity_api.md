@@ -72,16 +72,17 @@ Treino e predição recebem `float[batch, features]`. Organize cada amostra por 
 ## GPU (opcional)
 
 Em plataformas desktop com uma biblioteca nativa compilada com `-DNNW_ENABLE_WEBGPU=ON`, camadas
-`Dense` e `Conv2D` grandes rodam na GPU sem mudar o código do modelo. `NNW.Core.NN.Gpu` informa e
-controla isso:
+`Dense` e `Conv2D` grandes podem rodar na GPU sem mudar o código do modelo. A CPU é o padrão: a
+GPU só é usada depois que você a liga. `NNW.Core.NN.Gpu` informa e controla isso:
 
 ```csharp
 using NNW.Core.NN;
 
-Debug.Log(Gpu.IsAvailable);          // a biblioteca tem GPU e encontrou um dispositivo
-Debug.Log(Gpu.DeviceName ?? "CPU");  // nome da GPU em uso, ou null na CPU
-Gpu.IsEnabled = false;               // força a CPU
+Debug.Log(Gpu.IsAvailable);          // há suporte e um dispositivo utilizável?
+Debug.Log(Gpu.DeviceName ?? "nenhum"); // nome da GPU, ou null
+Gpu.IsEnabled = true;                // usar a GPU (sem efeito se não houver)
+Gpu.IsEnabled = false;               // voltar à CPU
 ```
 
-No WebGL a biblioteca é a versão WebAssembly, que ainda usa apenas a CPU: `Gpu.IsAvailable` retorna
-`false`. Veja a [API C#](csharp_api.md#gpu-opcional) para as condições em que a GPU é usada.
+No WebGL a biblioteca é a versão WebAssembly sem GPU: `Gpu.IsAvailable` retorna `false`. Veja a
+[API C#](csharp_api.md#gpu-opcional) para as condições em que a GPU é usada.
