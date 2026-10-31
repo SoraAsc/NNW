@@ -55,35 +55,46 @@ std::vector<size_t> Model::infer_output_shape(const std::vector<size_t>& input_s
   return shape;
 }
 
-bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
+bool Model::gpu_plan(const std::vector<size_t>& sample_shape, size_t batch, double* macs) const {
   namespace gpu = nnw::backend::gpu;
-  if (m_layers.empty() || input.shape().size() < 2 || input.numel() == 0 || !gpu::enabled())
-    return false;
-  const size_t batch = input.shape()[0];
-  const std::vector<size_t> sample_shape(input.shape().begin() + 1, input.shape().end());
-
-  // Only run on the device when every layer can, and the work outweighs the transfers.
+  if (m_layers.empty() || !gpu::enabled()) return false;
   std::vector<size_t> shape = sample_shape;
-  double macs = 0.0;
+  double total = 0.0;
   try {
     for (const auto& layer : m_layers) {
       if (!layer->gpu_capable()) return false;
-      macs += layer->gpu_macs(shape);
+      total += layer->gpu_macs(shape);
       shape = layer->infer_output_shape(shape);
     }
   } catch (const std::exception&) {
     return false;  // let the CPU path report the shape error
   }
-  if (!gpu::worth_it(macs * static_cast<double>(batch))) return false;
+  if (macs) *macs = total * static_cast<double>(batch);
+  return gpu::worth_it(total * static_cast<double>(batch));
+}
 
-  gpu::DeviceArray x = gpu::upload(input.data(), input.numel());
-  if (!x.valid()) return false;
+bool Model::forward_device(nnw::backend::gpu::DeviceArray& x, size_t batch,
+                           const std::vector<size_t>& sample_shape, std::vector<size_t>& shape) {
   shape = sample_shape;
   for (const auto& layer : m_layers) {
     x = layer->forward_gpu(x, batch, shape);
     if (!x.valid()) return false;
     shape = layer->infer_output_shape(shape);
   }
+  return true;
+}
+
+bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
+  namespace gpu = nnw::backend::gpu;
+  if (input.shape().size() < 2 || input.numel() == 0) return false;
+  const size_t batch = input.shape()[0];
+  const std::vector<size_t> sample_shape(input.shape().begin() + 1, input.shape().end());
+  if (!gpu_plan(sample_shape, batch, nullptr)) return false;
+
+  gpu::DeviceArray x = gpu::upload(input.data(), input.numel());
+  if (!x.valid()) return false;
+  std::vector<size_t> shape;
+  if (!forward_device(x, batch, sample_shape, shape)) return false;
   std::vector<size_t> out_shape{batch};
   out_shape.insert(out_shape.end(), shape.begin(), shape.end());
   Tensor result(out_shape);
@@ -92,6 +103,50 @@ bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
   m_last_forward_gpu = true;
   m_gpu_batch = batch;
   m_gpu_sample_shape = sample_shape;
+  return true;
+}
+
+bool Model::forward_pair(Model& first, Model& second, const Tensor& input, Tensor& first_output,
+                         Tensor& second_output) {
+  namespace gpu = nnw::backend::gpu;
+  first.m_last_forward_gpu = false;
+  second.m_last_forward_gpu = false;
+  if (input.shape().size() < 2 || input.numel() == 0) return false;
+  const size_t batch = input.shape()[0];
+  const std::vector<size_t> sample_shape(input.shape().begin() + 1, input.shape().end());
+  double a = 0.0, b = 0.0;
+  // Plan both without the size threshold individually: the decision is on the combined work.
+  if (first.m_layers.empty() || second.m_layers.empty()) return false;
+  first.gpu_plan(sample_shape, batch, &a);
+  second.gpu_plan(sample_shape, batch, &b);
+  auto capable = [&](Model& m) {
+    for (const auto& layer : m.m_layers)
+      if (!layer->gpu_capable()) return false;
+    return true;
+  };
+  if (!gpu::enabled() || !capable(first) || !capable(second) || !gpu::worth_it(a + b)) return false;
+
+  gpu::DeviceArray x = gpu::upload(input.data(), input.numel());
+  if (!x.valid()) return false;
+  gpu::DeviceArray xa = x, xb = x;
+  std::vector<size_t> shape_a, shape_b;
+  if (!first.forward_device(xa, batch, sample_shape, shape_a) ||
+      !second.forward_device(xb, batch, sample_shape, shape_b))
+    return false;
+  std::vector<size_t> out_a{batch}, out_b{batch};
+  out_a.insert(out_a.end(), shape_a.begin(), shape_a.end());
+  out_b.insert(out_b.end(), shape_b.begin(), shape_b.end());
+  Tensor ra(out_a), rb(out_b);
+  gpu::schedule_download(xa, ra.data(), ra.numel());
+  gpu::schedule_download(xb, rb.data(), rb.numel());
+  if (!gpu::flush_downloads()) return false;
+  first_output = std::move(ra);
+  second_output = std::move(rb);
+  for (Model* m : {&first, &second}) {
+    m->m_last_forward_gpu = true;
+    m->m_gpu_batch = batch;
+    m->m_gpu_sample_shape = sample_shape;
+  }
   return true;
 }
 

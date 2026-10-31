@@ -1,4 +1,5 @@
 #pragma once
+#include "nn/layers/gpu_weight_cache.h"
 #include "nn/layers/layer.h"
 #include "nn/activation/activation.h"
 
@@ -49,4 +50,5 @@ private:
   nnw::backend::gpu::DeviceArray dev_in, dev_out, dev_weights;
   size_t dev_batch = 0;
   bool host_stale = false;
+  GpuParameterCache gpu_parameters;
 };

@@ -40,25 +40,33 @@ Tensor ActorCriticPolicy::model_input(const Tensor& states) const {
 StepOutput ActorCriticPolicy::act(const Tensor& states, bool deterministic) const {
   size_t batch = states.shape()[0];
   const Tensor input = model_input(states);
-  Tensor actor_output = actor_net.forward(input);
+  Tensor actor_output, critic_output;
+  if (!Model::forward_pair(actor_net, critic_net, input, actor_output, critic_output)) {
+    actor_output = actor_net.forward(input);
+    critic_output = critic_net.forward(input);
+  }
   Tensor actions = distribution->sample(actor_output, deterministic);
   DistributionEvaluation evaluation = distribution->evaluate(actor_output, actions);
   return {
       std::move(actions),
       std::move(evaluation.log_probs),
-      flatten_values(critic_net.forward(input), batch, "act")};
+      flatten_values(critic_output, batch, "act")};
 }
 
 EvaluationOutput ActorCriticPolicy::evaluate(const Tensor& states, const Tensor& actions) const {
   size_t batch = states.shape()[0];
   const Tensor input = model_input(states);
-  Tensor actor_output = actor_net.forward(input);
+  Tensor actor_output, critic_output;
+  if (!Model::forward_pair(actor_net, critic_net, input, actor_output, critic_output)) {
+    actor_output = actor_net.forward(input);
+    critic_output = critic_net.forward(input);
+  }
   DistributionEvaluation evaluation = distribution->evaluate(actor_output, actions);
 
   EvaluationOutput output;
   output.log_probs = std::move(evaluation.log_probs);
   output.entropy = std::move(evaluation.entropy);
-  output.values = flatten_values(critic_net.forward(input), batch, "evaluate");
+  output.values = flatten_values(critic_output, batch, "evaluate");
   output.actor_output = actor_output;
   output.actions_taken = actions;
   return output;

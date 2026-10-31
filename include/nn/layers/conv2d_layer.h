@@ -2,6 +2,7 @@
 
 #include "nn/activation/activation.h"
 #include "nn/conv2d.h"
+#include "nn/layers/gpu_weight_cache.h"
 #include "nn/layers/layer.h"
 
 class Conv2DLayer : public Layer {
@@ -56,4 +57,5 @@ private:
   nnw::backend::gpu::DeviceArray dev_in, dev_out, dev_weights;
   nnw::backend::gpu::Conv2DShape dev_shape{};
   bool host_stale = false;
+  GpuParameterCache gpu_parameters;
 };

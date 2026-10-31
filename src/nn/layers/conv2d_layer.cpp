@@ -110,8 +110,8 @@ nnw::backend::gpu::DeviceArray Conv2DLayer::forward_gpu(const nnw::backend::gpu:
                 convolution_options.padding_width};
   if (in.size() != batch * sample_shape[0] * sample_shape[1] * sample_shape[2])
     return {};
-  DeviceArray w = upload(weights.data(), weights.numel());
-  DeviceArray b = upload(biases.data(), biases.numel());
+  DeviceArray w = gpu_parameters.weights(weights);
+  DeviceArray b = gpu_parameters.biases(biases);
   DeviceArray out = conv2d_forward(in, w, b, s, act);
   if (!out.valid())
     return {};

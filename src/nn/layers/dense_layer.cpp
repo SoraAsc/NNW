@@ -111,8 +111,8 @@ nnw::backend::gpu::DeviceArray DenseLayer::forward_gpu(const nnw::backend::gpu::
   if (!to_gpu_activation(activation_type, act) || features != input_features() ||
       in.size() != batch * features)
     return {};
-  DeviceArray w = upload(weights.data(), weights.numel());
-  DeviceArray b = upload(biases.data(), biases.numel());
+  DeviceArray w = gpu_parameters.weights(weights);
+  DeviceArray b = gpu_parameters.biases(biases);
   const size_t I = input_features(), O = output_features();
   // out[b,o] = act(sum_k x[b,k] * W[o,k] + bias[o])
   DeviceArray out = gemm(in, w, &b, batch, O, I, I, 1, 1, I, act);

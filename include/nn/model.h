@@ -24,6 +24,11 @@ public:
 
   std::vector<std::unique_ptr<Layer>>& layers();
   const std::vector<std::unique_ptr<Layer>>& layers() const;
+  // Runs two models on the same input with a single upload and a single readback when both can
+  // execute on the GPU (the PPO actor and critic). Returns false, leaving the outputs untouched,
+  // when they cannot; the caller then runs each model's forward() on the CPU.
+  static bool forward_pair(Model& first, Model& second, const Tensor& input, Tensor& first_output,
+                           Tensor& second_output);
   ModelInfo inspect() const;
   ModelState inspect_state();
 private:
@@ -32,6 +37,11 @@ private:
   // Whole-network GPU execution: the input is uploaded once, every layer runs on the device,
   // and only the final output (and parameter gradients) come back.
   bool try_forward_gpu(const Tensor& input, Tensor& output);
+  // Plans a GPU run: false if any layer is not GPU capable or the work is too small.
+  bool gpu_plan(const std::vector<size_t>& sample_shape, size_t batch, double* macs) const;
+  // Runs the layers on `x` (already on the device); fills `shape` with the output sample shape.
+  bool forward_device(nnw::backend::gpu::DeviceArray& x, size_t batch,
+                      const std::vector<size_t>& sample_shape, std::vector<size_t>& shape);
   Tensor backward_gpu(const Tensor& grad_output, bool need_input_grad);
   bool m_last_forward_gpu = false;
   size_t m_gpu_batch = 0;
