@@ -272,6 +272,33 @@ mergeInto(LibraryManager.library, {
     return NNState.module._nn_create_model(input_dim);
   },
 
+  nn_create_model_with_shape__sig: 'iii',
+  nn_create_model_with_shape__deps: ['$NNState'],
+  nn_create_model_with_shape: function (shape, rank) {
+    return NNState.module._nn_create_model_with_shape(shape, rank);
+  },
+
+  nn_add_conv2d__sig: 'viiiiiiiii',
+  nn_add_conv2d__deps: ['$NNState'],
+  nn_add_conv2d: function (model, filters, kernel_height, kernel_width, stride_height,
+                           stride_width, padding_height, padding_width, act) {
+    NNState.module._nn_add_conv2d(model, filters, kernel_height, kernel_width, stride_height,
+                                  stride_width, padding_height, padding_width, act);
+  },
+
+  nn_add_max_pool2d__sig: 'viiiii',
+  nn_add_max_pool2d__deps: ['$NNState'],
+  nn_add_max_pool2d: function (model, kernel_height, kernel_width, stride_height, stride_width) {
+    NNState.module._nn_add_max_pool2d(model, kernel_height, kernel_width, stride_height,
+                                      stride_width);
+  },
+
+  nn_add_flatten__sig: 'vi',
+  nn_add_flatten__deps: ['$NNState'],
+  nn_add_flatten: function (model) {
+    NNState.module._nn_add_flatten(model);
+  },
+
   nn_free_model__sig: 'vi',
   nn_free_model__deps: ['$NNState'],
   nn_free_model: function (model) {
@@ -288,6 +315,37 @@ mergeInto(LibraryManager.library, {
   nn_get_input_dim__deps: ['$NNState'],
   nn_get_input_dim: function (model) {
     return NNState.module._nn_get_input_dim(model);
+  },
+
+  nn_get_input_shape__sig: 'iiii',
+  nn_get_input_shape__deps: ['$NNState'],
+  nn_get_input_shape: function (model, out_dims, capacity) {
+    return NNState.module._nn_get_input_shape(model, out_dims, capacity);
+  },
+
+  // GPU acceleration is native-only; the WebAssembly build reports it as unavailable.
+  nn_gpu_available__sig: 'i',
+  nn_gpu_available__deps: ['$NNState'],
+  nn_gpu_available: function () {
+    return NNState.module._nn_gpu_available();
+  },
+
+  nn_gpu_enabled__sig: 'i',
+  nn_gpu_enabled__deps: ['$NNState'],
+  nn_gpu_enabled: function () {
+    return NNState.module._nn_gpu_enabled();
+  },
+
+  nn_gpu_set_enabled__sig: 'vi',
+  nn_gpu_set_enabled__deps: ['$NNState'],
+  nn_gpu_set_enabled: function (enabled) {
+    NNState.module._nn_gpu_set_enabled(enabled);
+  },
+
+  nn_gpu_device_name__sig: 'i',
+  nn_gpu_device_name__deps: ['$NNState'],
+  nn_gpu_device_name: function () {
+    return NNState.module._nn_gpu_device_name();
   },
 
   nn_get_output_dim__sig: 'ii',
