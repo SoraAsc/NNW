@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(NeuralWrapper LANGUAGES C CXX)
+project(NeuralWrapper VERSION 0.6.0 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -227,7 +227,7 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
   )
   write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/NNWConfigVersion.cmake
-    VERSION 0.1.0
+    VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
   )
   install(FILES
