@@ -93,6 +93,8 @@
   "_rl_ppo_free_agent",
   "_rl_ppo_set_training",
   "_rl_ppo_get_training",
+  "_rl_ppo_set_learning_rate",
+  "_rl_ppo_get_learning_rate",
   "_rl_ppo_get_state_dim",
   "_rl_ppo_get_action_dim",
   "_rl_ppo_get_last_error",

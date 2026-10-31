@@ -36,6 +36,12 @@ int main() {
   float next_values[] = {0.0f, 0.0f};
   float next_terminals[] = {1.0f, 1.0f};
   rl_ppo_train(agent, next_values, 2, next_terminals);
+  failures += !(rl_ppo_get_learning_rate(agent) == 0.001f);
+  rl_ppo_set_learning_rate(agent, 0.0005f);
+  failures += !(rl_ppo_get_learning_rate(agent) == 0.0005f);
+  rl_ppo_set_learning_rate(agent, -1.0f);  // rejected, the rate stays
+  failures += !(rl_ppo_get_learning_rate(agent) == 0.0005f);
+  failures += !(rl_ppo_get_last_error() != nullptr && rl_ppo_get_last_error()[0] != '\0');
   rl_ppo_set_training(agent, 0);
   failures += !(rl_ppo_get_training(agent) == 0);
   rl_ppo_free_agent(agent);

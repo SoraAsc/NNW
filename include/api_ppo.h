@@ -49,6 +49,10 @@ extern "C" {
     size_t minibatch_size);
 
   API void rl_ppo_free_agent(RL_PPOAgent* agent);
+  /// Changes the optimizers' learning rate between updates, e.g. to decay it during training.
+  /// The value must be finite and positive.
+  API void rl_ppo_set_learning_rate(RL_PPOAgent* agent, float learning_rate);
+  API float rl_ppo_get_learning_rate(const RL_PPOAgent* agent);
   API void rl_ppo_set_training(RL_PPOAgent* agent, int training);
   API int rl_ppo_get_training(const RL_PPOAgent* agent);
   API size_t rl_ppo_get_state_dim(const RL_PPOAgent* agent);

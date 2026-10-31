@@ -467,6 +467,22 @@ class PPOAgent:
         self._callback_errors: list[BaseException] = []
 
     @property
+    def learning_rate(self) -> float:
+        """The optimizers' learning rate; assign to it between updates to decay it."""
+        if not self._handle:
+            raise RuntimeError("PPOAgent is closed")
+        return float(_ffi.lib.rl_ppo_get_learning_rate(self._handle))
+
+    @learning_rate.setter
+    def learning_rate(self, value: float) -> None:
+        if not self._handle:
+            raise RuntimeError("PPOAgent is closed")
+        if not np.isfinite(value) or value <= 0:
+            raise ValueError("learning_rate must be finite and positive")
+        _ffi.lib.rl_ppo_set_learning_rate(self._handle, float(value))
+        _check_ppo_error("Could not set learning rate")
+
+    @property
     def training(self) -> bool:
         if not self._handle:
             raise RuntimeError("PPOAgent is closed")

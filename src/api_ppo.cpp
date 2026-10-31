@@ -211,6 +211,24 @@ void rl_ppo_set_training(RL_PPOAgent *agent, int training) {
     agent->impl->set_training(training != 0);
 }
 
+void rl_ppo_set_learning_rate(RL_PPOAgent *agent, float learning_rate) {
+  rl_ppo_clear_last_error();
+  if (!agent || !agent->actor_optimizer || !agent->critic_optimizer) {
+    set_ppo_error("PPO agent is required");
+    return;
+  }
+  if (!std::isfinite(learning_rate) || learning_rate <= 0) {
+    set_ppo_error("PPO learning rate must be finite and positive");
+    return;
+  }
+  agent->actor_optimizer->set_learning_rate(learning_rate);
+  agent->critic_optimizer->set_learning_rate(learning_rate);
+}
+
+float rl_ppo_get_learning_rate(const RL_PPOAgent *agent) {
+  return agent && agent->actor_optimizer ? agent->actor_optimizer->learning_rate() : 0.0f;
+}
+
 int rl_ppo_get_training(const RL_PPOAgent *agent) {
   return agent && agent->impl && agent->impl->is_training() ? 1 : 0;
 }

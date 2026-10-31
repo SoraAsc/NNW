@@ -8,6 +8,8 @@ class Optimizer {
 public:
   virtual void step() = 0;
   virtual void zero_grad() = 0;
+  virtual float learning_rate() const = 0;
+  virtual void set_learning_rate(float learning_rate) = 0;
   virtual ~Optimizer() = default;
 };
 
