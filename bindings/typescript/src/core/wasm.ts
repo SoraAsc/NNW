@@ -131,7 +131,8 @@ export interface EmscriptenModuleLike {
     inputDim: number,
     y: number,
     outputDim: number,
-  ) => number;
+  ) => number | Promise<number>;
+  /** In the GPU build these four exports return Promises (they may suspend while the GPU works). */
   _nn_predict: (
     model: number,
     x: number,
@@ -139,7 +140,15 @@ export interface EmscriptenModuleLike {
     inputDim: number,
     out: number,
     outputDim: number,
-  ) => void;
+  ) => void | Promise<void>;
+  _nn_get_input_shape: (model: number, out: number, capacity: number) => number;
+  _nn_gpu_init: () => number | Promise<number>;
+  _nn_gpu_set_blocking: (allowed: number) => void;
+  _nn_gpu_available: () => number;
+  _nn_gpu_enabled: () => number;
+  _nn_gpu_set_enabled: (enabled: number) => void;
+  _nn_gpu_device_name: () => number;
+  _nn_materialize: (model: number) => void | Promise<void>;
 
   _rl_ppo_create_agent: (...args: number[]) => number;
   _rl_ppo_free_agent: (agent: number) => void;
@@ -157,7 +166,7 @@ export interface EmscriptenModuleLike {
     outActions: number,
     outLogProbs: number,
     outValues: number,
-  ) => void;
+  ) => void | Promise<void>;
   _rl_ppo_store_transition: (
     agent: number,
     states: number,
@@ -168,7 +177,12 @@ export interface EmscriptenModuleLike {
     terminals: number,
     values: number,
   ) => void;
-  _rl_ppo_train: (agent: number, nextValue: number, batchSize: number, nextTerminal: number) => void;
+  _rl_ppo_train: (
+    agent: number,
+    nextValue: number,
+    batchSize: number,
+    nextTerminal: number,
+  ) => void | Promise<void>;
 
   _rl_create_agent: (states: number, actions: number, learningRate: number, discountFactor: number) => number;
   _rl_create_qtable: (states: number, actions: number) => number;
@@ -241,10 +255,14 @@ export interface EmscriptenModuleLike {
 
 type EmscriptenFactory = (options?: Record<string, unknown>) => Promise<EmscriptenModuleLike>;
 
-/** Loads the compiled ESM/WASM runtime relative to this package. */
-export async function loadWasmModule(): Promise<EmscriptenModuleLike> {
-  const moduleUrl = new URL("../libs/nn_esm.mjs", import.meta.url);
-  const wasmUrl = new URL("../libs/nn_esm.wasm", import.meta.url);
+/** Where NNW may run its dense and convolutional layers. */
+export type GpuMode = "off" | "auto" | "require";
+
+/** Loads the compiled ESM/WASM runtime next to this package; `gpu` picks the WebGPU build. */
+export async function loadWasmModule(gpu = false): Promise<EmscriptenModuleLike> {
+  const base = gpu ? "nn_gpu_esm" : "nn_esm";
+  const moduleUrl = new URL(`../libs/${base}.mjs`, import.meta.url);
+  const wasmUrl = new URL(`../libs/${base}.wasm`, import.meta.url);
   const factory = ((await import(/* @vite-ignore */ moduleUrl.href)) as { default: EmscriptenFactory })
     .default;
   return factory({
@@ -253,6 +271,19 @@ export async function loadWasmModule(): Promise<EmscriptenModuleLike> {
       return name;
     },
   });
+}
+
+/**
+ * Why the WebGPU build cannot run here, or null when it can. It needs the browser's WebGPU API
+ * and JavaScript Promise Integration (to let the module wait for the GPU).
+ */
+export function gpuUnsupportedReason(): string | null {
+  const nav = (globalThis as { navigator?: { gpu?: unknown } }).navigator;
+  if (!nav?.gpu) return "this environment has no WebGPU (navigator.gpu)";
+  const wasm = WebAssembly as unknown as { promising?: unknown; Suspending?: unknown };
+  if (typeof wasm.promising !== "function" || typeof wasm.Suspending !== "function")
+    return "this environment has no WebAssembly JavaScript Promise Integration (JSPI)";
+  return null;
 }
 
 /** Allocates and releases buffers shared with the native API. */
@@ -318,6 +349,16 @@ export class WasmMemory {
     if (ptr !== 0) this.mod._free(ptr);
   }
 
+  /** Async version of `withArrays` for calls that may wait for the GPU. */
+  async withArraysAsync<T>(inputs: number[][], fn: (ptrs: number[]) => Promise<T>): Promise<T> {
+    const ptrs = inputs.map((values) => this.allocArray(values));
+    try {
+      return await fn(ptrs);
+    } finally {
+      for (const ptr of ptrs) this.free(ptr);
+    }
+  }
+
   /** Runs `fn` with a set of temporary input buffers, freeing all of them afterwards, even on error. */
   withArrays<T>(inputs: number[][], fn: (ptrs: number[]) => T): T {
     const ptrs = inputs.map((values) => this.allocArray(values));
@@ -332,15 +373,90 @@ export class WasmMemory {
 /** Bundles the raw module + memory helper together; passed internally to NeuralNetwork/PPOAgent. */
 export class WasmBinding {
   readonly memory: WasmMemory;
+  /** True for the WebGPU build: predict/train/PPO then only have `...Async` versions. */
+  readonly gpuBuild: boolean;
+  private gpuQueue: Promise<unknown> = Promise.resolve();
 
-  private constructor(readonly raw: EmscriptenModuleLike, readonly files: WasmFiles) {
+  private constructor(
+    readonly raw: EmscriptenModuleLike,
+    readonly files: WasmFiles,
+    gpuBuild: boolean,
+  ) {
     this.memory = new WasmMemory(raw);
+    this.gpuBuild = gpuBuild;
   }
 
-  static async create(): Promise<WasmBinding> {
-    const raw = await loadWasmModule();
+  static async create(options: { gpu?: GpuMode } = {}): Promise<WasmBinding> {
+    const mode = options.gpu ?? "off";
+    if (mode !== "off") {
+      const reason = gpuUnsupportedReason();
+      if (reason === null) {
+        try {
+          const raw = await loadWasmModule(true);
+          const files = await WasmFiles.create(raw);
+          const binding = new WasmBinding(raw, files, true);
+          if (await binding.initGpu()) {
+            binding.setGpuEnabled(true); // the caller asked for the GPU build
+            return binding;
+          }
+          if (mode === "require") {
+            throw new Error("WebGPU is present but no usable adapter was found");
+          }
+        } catch (error) {
+          if (mode === "require") throw new Error(`GPU requested but unavailable: ${error}`);
+        }
+      } else if (mode === "require") {
+        throw new Error(`GPU requested but unavailable: ${reason}`);
+      }
+      // "auto": fall back to the CPU build, which keeps the synchronous API.
+    }
+    const raw = await loadWasmModule(false);
     const files = await WasmFiles.create(raw);
-    return new WasmBinding(raw, files);
+    return new WasmBinding(raw, files, false);
+  }
+
+  /** Name of the available GPU, or null when there is none (whether or not it is enabled). */
+  get gpuDevice(): string | null {
+    if (!this.gpuBuild || !this.raw._nn_gpu_available()) return null;
+    return this.memory.readCString(this.raw._nn_gpu_device_name()) || null;
+  }
+
+  /** True while dense and convolutional layers run on the GPU. */
+  get gpuEnabled(): boolean {
+    return this.gpuBuild && this.raw._nn_gpu_enabled() !== 0;
+  }
+
+  setGpuEnabled(enabled: boolean): void {
+    if (this.gpuBuild) this.raw._nn_gpu_set_enabled(enabled ? 1 : 0);
+  }
+
+  private async initGpu(): Promise<boolean> {
+    return this.runAsync(async () => (await this.raw._nn_gpu_init()) !== 0, true);
+  }
+
+  /**
+   * Runs a call that may wait for the GPU. Calls on one module are serialized because the module
+   * is suspended mid-call while it waits and is not reentrant; the module may only suspend while
+   * the blocking flag is on, so it is on just for the duration of `fn`.
+   */
+  runAsync<T>(fn: () => T | Promise<T>, blocking = this.gpuBuild): Promise<T> {
+    const run = async (): Promise<T> => {
+      if (this.gpuBuild) this.raw._nn_gpu_set_blocking(blocking ? 1 : 0);
+      try {
+        return await fn();
+      } finally {
+        if (this.gpuBuild) this.raw._nn_gpu_set_blocking(0);
+      }
+    };
+    const result = this.gpuQueue.then(run, run);
+    this.gpuQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Guards the synchronous API of operations whose export is asynchronous in the GPU build. */
+  assertSync(operation: string): void {
+    if (this.gpuBuild)
+      throw new Error(`${operation}() is not available on a GPU instance: use ${operation}Async()`);
   }
 
   /**
@@ -354,6 +470,11 @@ export class WasmBinding {
     } catch (err) {
       throw new Error(this.describeException(err));
     }
+  }
+
+  /** A readable message for an error thrown by the module (C++ exceptions included). */
+  describeError(err: unknown): string {
+    return this.describeException(err);
   }
 
   private describeException(err: unknown): string {

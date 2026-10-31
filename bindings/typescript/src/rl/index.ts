@@ -128,6 +128,7 @@ export class PPOAgent {
    * equals the number of configured sub-actions.
    */
   collectStep(states: number[], batchSize: number): PPOStepResult {
+    this.wasm.assertSync("collectStep");
     this.assertAlive();
     this.assertBatchSize(batchSize);
     this.assertArrayLength(states, batchSize * this.stateDim, "collectStep.states");
@@ -155,6 +156,45 @@ export class PPOAgent {
         memory.free(outValues);
       }
     });
+  }
+
+  /**
+   * Like `collectStep`, but lets the actor and critic run on the GPU when this NNW instance has
+   * one (`createNNW({ gpu: "auto" })`). On a CPU instance it behaves exactly like `collectStep`.
+   */
+  async collectStepAsync(states: number[], batchSize: number): Promise<PPOStepResult> {
+    this.assertAlive();
+    this.assertBatchSize(batchSize);
+    this.assertArrayLength(states, batchSize * this.stateDim, "collectStep.states");
+    const { memory, raw } = this.wasm;
+
+    return this.wasm.runAsync(() =>
+      memory.withArraysAsync([states], async ([statesPtr]) => {
+        const outActions = memory.allocOutput(batchSize * this.actionDim);
+        const outLogProbs = memory.allocOutput(batchSize);
+        const outValues = memory.allocOutput(batchSize);
+        try {
+          raw._rl_ppo_clear_last_error();
+          try {
+            await raw._rl_ppo_collect_step(
+              this.handle, statesPtr, batchSize, outActions, outLogProbs, outValues,
+            );
+          } catch (error) {
+            throw new Error(this.wasm.describeError(error));
+          }
+          this.throwIfNativeError("Could not collect PPO step");
+          return {
+            actions: memory.readArray(outActions, batchSize * this.actionDim),
+            logProbs: memory.readArray(outLogProbs, batchSize),
+            values: memory.readArray(outValues, batchSize),
+          };
+        } finally {
+          memory.free(outActions);
+          memory.free(outLogProbs);
+          memory.free(outValues);
+        }
+      }),
+    );
   }
 
   /**
@@ -253,6 +293,7 @@ export class PPOAgent {
 
   /** Runs a PPO update over the buffered rollout. */
   train(nextValue: number[], nextTerminal: number[]): void {
+    this.wasm.assertSync("train");
     this.assertAlive();
     if (nextValue.length !== nextTerminal.length) {
       throw new Error(
@@ -267,6 +308,40 @@ export class PPOAgent {
     memory.withArrays([nextValue, nextTerminal], ([nextValuePtr, nextTerminalPtr]) => {
       this.wasm.call(() => raw._rl_ppo_train(this.handle, nextValuePtr, nextValue.length, nextTerminalPtr));
     });
+    this.throwIfNativeError("Could not train PPO agent");
+    if (this.callbackErrors.length > 0) {
+      const [error] = this.callbackErrors;
+      this.callbackErrors = [];
+      throw error;
+    }
+  }
+
+  /**
+   * Like `train`, but lets the update run on the GPU when this NNW instance has one
+   * (`createNNW({ gpu: "auto" })`). On a CPU instance it behaves exactly like `train`.
+   */
+  async trainAsync(nextValue: number[], nextTerminal: number[]): Promise<void> {
+    this.assertAlive();
+    if (nextValue.length !== nextTerminal.length) {
+      throw new Error(
+        "train() expects nextValue and nextTerminal to have the same length, got " +
+          `${nextValue.length} and ${nextTerminal.length}`,
+      );
+    }
+    this.assertArrayLength(nextValue, this.numEnvs, "train.nextValue");
+    this.assertArrayLength(nextTerminal, this.numEnvs, "train.nextTerminal");
+    const { memory, raw } = this.wasm;
+    raw._rl_ppo_clear_last_error();
+
+    await this.wasm.runAsync(() =>
+      memory.withArraysAsync([nextValue, nextTerminal], async ([nextValuePtr, nextTerminalPtr]) => {
+        try {
+          await raw._rl_ppo_train(this.handle, nextValuePtr, nextValue.length, nextTerminalPtr);
+        } catch (error) {
+          throw new Error(this.wasm.describeError(error));
+        }
+      }),
+    );
     this.throwIfNativeError("Could not train PPO agent");
     if (this.callbackErrors.length > 0) {
       const [error] = this.callbackErrors;

@@ -1,5 +1,5 @@
 import type { CheckpointSource } from "./core/files.js";
-import { WasmBinding } from "./core/wasm.js";
+import { WasmBinding, type GpuMode } from "./core/wasm.js";
 import { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig } from "./nn/index.js";
 import { PPOAgent } from "./rl/index.js";
 import { QLearningAgent, QTable } from "./rl/q-learning.js";
@@ -13,6 +13,7 @@ import {
 
 export * from "./types/index.js";
 export type { CheckpointSource } from "./core/files.js";
+export type { GpuMode } from "./core/wasm.js";
 export { NeuralNetwork, NeuralNetworkTrainer, type TrainerConfig, type TrainingUpdate } from "./nn/index.js";
 export { PPOAgent } from "./rl/index.js";
 export { QLearningAgent, QTable, type QLearningTelemetry } from "./rl/q-learning.js";
@@ -32,9 +33,28 @@ export class NNW {
   private constructor(private readonly wasm: WasmBinding) {}
 
   /** @internal use `createNNW()` instead */
-  static async init(): Promise<NNW> {
-    const wasm = await WasmBinding.create();
+  static async init(options: NNWOptions = {}): Promise<NNW> {
+    const wasm = await WasmBinding.create(options);
     return new NNW(wasm);
+  }
+
+  /**
+   * The GPU state of this instance: `build` is true for the WebGPU build, `device` names the GPU
+   * it found (browsers may only expose the vendor) and `enabled` says whether layers currently
+   * run on it. A GPU build can only run `predict`, `train`, `collectStep` and PPO `train` through
+   * their `...Async` versions.
+   */
+  get gpu(): { enabled: boolean; device: string | null; build: boolean } {
+    return {
+      enabled: this.wasm.gpuEnabled,
+      device: this.wasm.gpuDevice,
+      build: this.wasm.gpuBuild,
+    };
+  }
+
+  /** Switches between the GPU and the CPU kernels at runtime (no effect on a CPU build). */
+  setGpuEnabled(enabled: boolean): void {
+    this.wasm.setGpuEnabled(enabled);
   }
 
   /** Creates a new empty model with the given input dimension. Add layers with `.addDense(...)`. */
@@ -93,7 +113,17 @@ export class NNW {
   }
 }
 
+/** Options for `createNNW`. */
+export interface NNWOptions {
+  /**
+   * `"off"` (the default): the CPU build, with the synchronous API. `"auto"`: the WebGPU build
+   * when the browser supports it, otherwise the CPU build. `"require"`: fail if the GPU is
+   * unavailable. The WebGPU build needs WebGPU and JSPI, and its heavy operations are async-only.
+   */
+  gpu?: GpuMode;
+}
+
 /** Loads the wasm module and returns a ready-to-use `NNW` instance. */
-export async function createNNW(): Promise<NNW> {
-  return NNW.init();
+export async function createNNW(options: NNWOptions = {}): Promise<NNW> {
+  return NNW.init(options);
 }

@@ -277,25 +277,16 @@ export class NeuralNetwork {
 
   /** Runs batched inference and returns a flat sample-major output array. */
   predict(inputs: number[] | Float32Array): Float32Array {
-    this.assertAlive();
-    if (this.outputDim === 0) throw new Error("Cannot run prediction before adding an output layer");
-    const values = Array.from(inputs);
-    if (values.length === 0) return new Float32Array();
-    if (values.length % this.inputDim !== 0)
-      throw new Error(`Input length must be a multiple of ${this.inputDim}`);
-    const sampleCount = values.length / this.inputDim;
-    const outputLength = sampleCount * this.outputDim;
+    this.wasm.assertSync("predict");
+    const request = this.preparePredict(inputs);
+    if (!request) return new Float32Array();
+    const { values, sampleCount, outputLength } = request;
     const out = this.wasm.memory.allocOutput(outputLength);
     try {
       this.wasm.memory.withArrays([values], ([input]) =>
         this.wasm.call(() =>
           this.wasm.raw._nn_predict(
-            this.handle,
-            input,
-            sampleCount,
-            this.inputDim,
-            out,
-            this.outputDim,
+            this.handle, input, sampleCount, this.inputDim, out, this.outputDim,
           ),
         ),
       );
@@ -303,6 +294,65 @@ export class NeuralNetwork {
     } finally {
       this.wasm.memory.free(out);
     }
+  }
+
+  /**
+   * Like `predict`, but lets the model run on the GPU when this NNW instance has one
+   * (`createNNW({ gpu: "auto" })`). On a CPU instance it behaves exactly like `predict`.
+   */
+  async predictAsync(inputs: number[] | Float32Array): Promise<Float32Array> {
+    const request = this.preparePredict(inputs);
+    if (!request) return new Float32Array();
+    const { values, sampleCount, outputLength } = request;
+    const out = this.wasm.memory.allocOutput(outputLength);
+    try {
+      await this.wasm.runAsync(() =>
+        this.wasm.memory.withArraysAsync([values], async ([input]) => {
+          try {
+            await this.wasm.raw._nn_predict(
+              this.handle, input, sampleCount, this.inputDim, out, this.outputDim,
+            );
+          } catch (error) {
+            throw new Error(this.wasm.describeError(error));
+          }
+        }),
+      );
+      return new Float32Array(this.wasm.memory.readArray(out, outputLength));
+    } finally {
+      this.wasm.memory.free(out);
+    }
+  }
+
+  /**
+   * Brings activations kept on the GPU back to the host so `inspect()` sees them. Only needed on
+   * a GPU instance after `predictAsync`/`trainAsync`; a no-op on the CPU.
+   */
+  async syncHost(): Promise<void> {
+    this.assertAlive();
+    await this.wasm.runAsync(async () => {
+      await this.wasm.raw._nn_materialize(this.handle);
+    });
+  }
+
+  /** `syncHost()` followed by `inspect()`. */
+  async inspectAsync(): Promise<ModelState> {
+    await this.syncHost();
+    return this.inspect();
+  }
+
+  private preparePredict(
+    inputs: number[] | Float32Array,
+  ): { values: number[]; sampleCount: number; outputLength: number } | null {
+    this.assertAlive();
+    if (this.outputDim === 0) {
+      throw new Error("Cannot run prediction before adding an output layer");
+    }
+    const values = Array.from(inputs);
+    if (values.length === 0) return null;
+    if (values.length % this.inputDim !== 0)
+      throw new Error(`Input length must be a multiple of ${this.inputDim}`);
+    const sampleCount = values.length / this.inputDim;
+    return { values, sampleCount, outputLength: sampleCount * this.outputDim };
   }
 
   /** @internal raw wasm handle, used by PPOAgent when wiring actor/critic together */
@@ -417,6 +467,52 @@ export class NeuralNetworkTrainer {
   /** Trains one epoch and returns the average loss. */
   train(inputs: number[] | Float32Array, targets: number[] | Float32Array,
         callback?: (update: TrainingUpdate) => void): number {
+    this.wasm.assertSync("train");
+    const { x, y, sampleCount } = this.prepareTrain(inputs, targets);
+    const { callbackPtr, callbackErrors } = this.installCallback(callback);
+    try {
+      const loss = this.wasm.memory.withArrays([x, y], ([xPtr, yPtr]) =>
+        this.wasm.call(() =>
+          this.wasm.raw._nn_train_fit(
+            this.handle, xPtr, sampleCount, this.model.inputDim, yPtr, this.model.outputDim,
+          ),
+        ),
+      ) as number;
+      this.finishTrain(callbackErrors);
+      return loss;
+    } finally {
+      this.removeCallback(callbackPtr);
+    }
+  }
+
+  /**
+   * Like `train`, but lets the model run on the GPU when this NNW instance has one
+   * (`createNNW({ gpu: "auto" })`). On a CPU instance it behaves exactly like `train`.
+   */
+  async trainAsync(inputs: number[] | Float32Array, targets: number[] | Float32Array,
+                   callback?: (update: TrainingUpdate) => void): Promise<number> {
+    const { x, y, sampleCount } = this.prepareTrain(inputs, targets);
+    return this.wasm.runAsync(async () => {
+      const { callbackPtr, callbackErrors } = this.installCallback(callback);
+      try {
+        const loss = await this.wasm.memory.withArraysAsync([x, y], async ([xPtr, yPtr]) => {
+          try {
+            return await this.wasm.raw._nn_train_fit(
+              this.handle, xPtr, sampleCount, this.model.inputDim, yPtr, this.model.outputDim,
+            );
+          } catch (error) {
+            throw new Error(this.wasm.describeError(error));
+          }
+        });
+        this.finishTrain(callbackErrors);
+        return loss;
+      } finally {
+        this.removeCallback(callbackPtr);
+      }
+    });
+  }
+
+  private prepareTrain(inputs: number[] | Float32Array, targets: number[] | Float32Array) {
     this.assertAlive();
     const x = Array.from(inputs);
     const y = Array.from(targets);
@@ -426,6 +522,10 @@ export class NeuralNetworkTrainer {
     const sampleCount = x.length / this.model.inputDim;
     if (y.length !== sampleCount * this.model.outputDim)
       throw new Error(`Expected ${sampleCount * this.model.outputDim} target values, got ${y.length}`);
+    return { x, y, sampleCount };
+  }
+
+  private installCallback(callback?: (update: TrainingUpdate) => void) {
     let callbackPtr = 0;
     const callbackErrors: unknown[] = [];
     if (callback) {
@@ -438,33 +538,22 @@ export class NeuralNetworkTrainer {
       }, "vfiiii");
       this.wasm.raw._nn_trainer_set_callback(this.handle, callbackPtr, 0);
     }
-    try {
-      const loss = this.wasm.memory.withArrays([x, y], ([xPtr, yPtr]) =>
-        this.wasm.call(() =>
-        this.wasm.raw._nn_train_fit(
-          this.handle,
-          xPtr,
-          sampleCount,
-          this.model.inputDim,
-          yPtr,
-          this.model.outputDim,
-        ),
-      ),
-      );
-      const errorPtr = this.wasm.raw._nn_get_last_error();
-      const message = this.wasm.memory.readCString(errorPtr);
-      if (message) {
-        this.wasm.raw._nn_clear_last_error();
-        throw new Error(`Could not train model: ${message}`);
-      }
-      if (callbackErrors.length) throw callbackErrors[0];
-      return loss;
-    } finally {
-      if (callbackPtr) {
-        this.wasm.raw._nn_trainer_set_callback(this.handle, 0, 0);
-        this.wasm.raw.removeFunction?.(callbackPtr);
-      }
+    return { callbackPtr, callbackErrors };
+  }
+
+  private finishTrain(callbackErrors: unknown[]): void {
+    const message = this.wasm.memory.readCString(this.wasm.raw._nn_get_last_error());
+    if (message) {
+      this.wasm.raw._nn_clear_last_error();
+      throw new Error(`Could not train model: ${message}`);
     }
+    if (callbackErrors.length) throw callbackErrors[0];
+  }
+
+  private removeCallback(callbackPtr: number): void {
+    if (!callbackPtr) return;
+    this.wasm.raw._nn_trainer_set_callback(this.handle, 0, 0);
+    this.wasm.raw.removeFunction?.(callbackPtr);
   }
 
   dispose(): void {

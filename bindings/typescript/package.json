@@ -10,7 +10,9 @@
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "dist/libs/nn_esm.mjs",
-    "dist/libs/nn_esm.wasm"
+    "dist/libs/nn_esm.wasm",
+    "dist/libs/nn_gpu_esm.mjs",
+    "dist/libs/nn_gpu_esm.wasm"
   ],
   "exports": {
     ".": {
@@ -19,8 +21,8 @@
     }
   },
   "scripts": {
-    "prepare:dev": "mkdir -p src/libs && cp ../../build-wasm/nn_esm.mjs ../../build-wasm/nn_esm.wasm src/libs/",
-    "prepare:dist": "mkdir -p dist/libs && cp ../../build-wasm/nn_esm.mjs ../../build-wasm/nn_esm.wasm dist/libs/",
+    "prepare:dev": "mkdir -p src/libs && cp ../../build-wasm/nn_esm.mjs ../../build-wasm/nn_esm.wasm src/libs/ && (cp ../../build-wasm-gpu/nn_gpu_esm.mjs ../../build-wasm-gpu/nn_gpu_esm.wasm src/libs/ 2>/dev/null || true)",
+    "prepare:dist": "mkdir -p dist/libs && cp ../../build-wasm/nn_esm.mjs ../../build-wasm/nn_esm.wasm dist/libs/ && (cp ../../build-wasm-gpu/nn_gpu_esm.mjs ../../build-wasm-gpu/nn_gpu_esm.wasm dist/libs/ 2>/dev/null || true)",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "node tests/integration.test.mjs",

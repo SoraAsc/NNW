@@ -128,3 +128,41 @@ const model = nnw.createModel([1, 28, 28])
 Passe os dados como um vetor contínuo, na ordem `[batch, canais, altura, largura]`.
 
 Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
+
+## GPU no navegador (opcional)
+
+Em navegadores com WebGPU, camadas `Dense` e `Conv2D` podem rodar na GPU, com o mesmo resultado
+numérico da CPU (dentro da precisão de ponto flutuante). A CPU é o padrão: `createNNW()` sem
+opções carrega o build de CPU, com a API síncrona de sempre. A GPU usa um segundo binário
+WebAssembly, o `nn_gpu_esm`, gerado por `just wasm-gpu` (CMake com `-DNNW_ENABLE_WEBGPU=ON` e a
+porta `emdawnwebgpu` do Emscripten). Ele precisa de WebGPU e de JSPI (Chrome e Edge recentes).
+
+```ts
+import { createNNW } from "nnw";
+
+const nnw = await createNNW({ gpu: "auto" }); // "off" (padrão), "auto" ou "require"
+console.log(nnw.gpu); // { enabled: true, device: "nvidia ampere", build: true }
+
+const model = nnw
+  .createModel([2, 42, 42])
+  .addConv2D(32, 5, 5, { strideHeight: 2, strideWidth: 2 }, "relu")
+  .addFlatten()
+  .addDense(10, "linear");
+const output = await model.predictAsync(input);
+```
+
+- `"off"` mantém tudo na CPU. `"auto"` pede a GPU e cai para a CPU quando o navegador não a
+  oferece (por exemplo, no Node). `"require"` falha com uma mensagem clara quando não há GPU.
+- Esperar a GPU suspende o módulo WebAssembly, por isso numa instância com GPU (`gpu.build`)
+  `predict`, `NeuralNetworkTrainer.train`, `PPOAgent.collectStep` e `PPOAgent.train` só existem na
+  forma assíncrona: `predictAsync`, `trainAsync`, `collectStepAsync` e `trainAsync`. Chamar a versão
+  síncrona lança um erro explicando isso. Numa instância de CPU as versões assíncronas se comportam
+  exatamente como as síncronas, então o mesmo código serve para os dois casos.
+- As chamadas de uma instância são serializadas. Depois de `predictAsync` ou `trainAsync`, use
+  `await model.inspectAsync()` para ver as ativações; `inspect()` só enxerga os dados já copiados
+  para a CPU.
+- `nnw.setGpuEnabled(false)` volta aos kernels de CPU em tempo de execução.
+- Modelos com camadas sem kernel de GPU (como `MaxPool2D`) e lotes pequenos continuam na CPU.
+
+O exemplo `examples/webgpu/index.html` roda uma rede convolucional na CPU e na GPU do seu
+navegador e compara os resultados.
