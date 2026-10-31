@@ -47,6 +47,21 @@ jobs:
           dotnet run --project tests/bindings/csharp/Bindings.csproj
           dotnet run --project tests/bindings/unity/UnityBindings.csproj
 
+  # The runner has no GPU, so this only proves that the GPU backend compiles and links and that
+  # the CPU, which is the default, keeps working when it is built in.
+  native-gpu-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download wgpu-native
+        run: ./scripts/fetch_wgpu_native.sh
+      - name: Build with the GPU backend
+        run: |
+          cmake -S . -B build-gpu -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON \
+            -DNNW_ENABLE_WEBGPU=ON
+          cmake --build build-gpu --parallel 4
+      - run: ctest --test-dir build-gpu --output-on-failure
+
   wasm-bindings:
     runs-on: ubuntu-latest
     steps:
@@ -70,6 +85,10 @@ jobs:
         run: |
           emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
           cmake --build build-wasm --parallel 4
+      - name: Build WASM with WebGPU
+        run: |
+          emcmake cmake -S . -B build-wasm-gpu -DCMAKE_BUILD_TYPE=Release -DNNW_ENABLE_WEBGPU=ON
+          cmake --build build-wasm-gpu --target nn_mjs --parallel 4
       - name: Test TypeScript binding
         working-directory: bindings/typescript
         run: |

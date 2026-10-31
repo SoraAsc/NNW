@@ -105,6 +105,32 @@ jobs:
           name: webgl
           path: artifacts/webgl/*
 
+      - name: Configure CMake for WebGL with WebGPU
+        shell: bash
+        run: |
+          mkdir -p build-webgl-gpu
+          cd build-webgl-gpu
+          emcmake cmake .. -DBUILD_EXAMPLES=OFF -DNNW_ENABLE_WEBGPU=ON
+
+      - name: Build WebGL with WebGPU
+        shell: bash
+        run: |
+          cd build-webgl-gpu
+          cmake --build . --config Release --target nn_mjs -- -j$(nproc)
+
+      - name: Prepare WebGPU artifacts
+        shell: bash
+        run: |
+          mkdir -p artifacts/webgl-gpu
+          cp build-webgl-gpu/nn_gpu_esm.mjs artifacts/webgl-gpu/
+          cp build-webgl-gpu/nn_gpu_esm.wasm artifacts/webgl-gpu/
+
+      - name: Upload WebGPU artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: webgl-gpu
+          path: artifacts/webgl-gpu/*
+
   typescript:
     runs-on: ubuntu-latest
     needs: webgl
@@ -117,6 +143,12 @@ jobs:
         with:
           name: webgl
           path: webgl_artifacts
+
+      - name: Download WebGPU artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: webgl-gpu
+          path: webgl_gpu_artifacts
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -141,6 +173,8 @@ jobs:
           mkdir -p bindings/typescript/dist/libs
           cp webgl_artifacts/nn_esm.mjs bindings/typescript/dist/libs/
           cp webgl_artifacts/nn_esm.wasm bindings/typescript/dist/libs/
+          cp webgl_gpu_artifacts/nn_gpu_esm.mjs bindings/typescript/dist/libs/
+          cp webgl_gpu_artifacts/nn_gpu_esm.wasm bindings/typescript/dist/libs/
 
       - name: Verify and package TypeScript binding
         working-directory: bindings/typescript
@@ -149,6 +183,8 @@ jobs:
           test -f dist/index.d.ts
           test -f dist/libs/nn_esm.mjs
           test -f dist/libs/nn_esm.wasm
+          test -f dist/libs/nn_gpu_esm.mjs
+          test -f dist/libs/nn_gpu_esm.wasm
           mkdir -p ../../artifacts/typescript
           pnpm pack --pack-destination ../../artifacts/typescript
 
