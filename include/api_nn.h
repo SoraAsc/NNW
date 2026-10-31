@@ -57,6 +57,16 @@ extern "C" {
   API void nn_clear_last_error(void);
 
   // Optional GPU acceleration (needs a build with NNW_ENABLE_WEBGPU=ON and a real GPU).
+  // Initialise the GPU and report whether it is usable. Natively this happens lazily and
+  // nn_gpu_available() is enough; in WebAssembly the browser's adapter and device requests are
+  // asynchronous, so call this (an async export there) once before using the GPU.
+  API int nn_gpu_init(void);
+  // WebAssembly only (no-op elsewhere): allow the module to suspend while it waits for the GPU.
+  // JavaScript sets it around the async exports (nn_predict, nn_train_fit, rl_ppo_*,
+  // nn_materialize, nn_gpu_init); while it is off everything runs on the CPU and cannot trap.
+  API void nn_gpu_set_blocking(int allowed);
+  // Copy activations kept on the GPU back to the host so layer inspection sees them.
+  API void nn_materialize(NN_Model *model);
   API int nn_gpu_available(void);
   API int nn_gpu_enabled(void);
   API void nn_gpu_set_enabled(int enabled);

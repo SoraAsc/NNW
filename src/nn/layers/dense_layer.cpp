@@ -148,9 +148,14 @@ void DenseLayer::materialize_host_caches() {
   if (!host_stale) return;
   input_cache = Tensor({dev_batch, input_features()});
   output_cache = Tensor({dev_batch, output_features()});
-  nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel());
-  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
-  host_stale = false;
+  const bool ok = nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel()) &&
+                  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
+  if (ok) {
+    host_stale = false;
+  } else { // reading back is not possible right now (e.g. a WebAssembly call that cannot wait)
+    input_cache = Tensor();
+    output_cache = Tensor();
+  }
 }
 
 TensorView DenseLayer::input_view() const {

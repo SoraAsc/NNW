@@ -76,3 +76,26 @@ As mensagens pertencem à biblioteca, não devem ser liberadas e podem ser subst
 - Buffers passados à API pertencem ao chamador; não libere ponteiros emprestados pelos getters de inspeção.
 
 Veja também a [fachada C++](cpp_guide.md) e o [uso da ABI a partir de C++](cpp_api.md).
+
+## GPU (opcional)
+
+Quando a biblioteca é compilada com `NNW_ENABLE_WEBGPU=ON`, camadas `Dense` e `Conv2D` grandes
+podem rodar na GPU. A CPU é sempre o padrão: nada usa a GPU até você ligá-la.
+
+```c
+if (nn_gpu_init() && nn_gpu_available()) {
+  printf("GPU: %s\n", nn_gpu_device_name());
+  nn_gpu_set_enabled(1);   /* usar a GPU */
+}
+nn_gpu_set_enabled(0);     /* voltar à CPU */
+```
+
+- `nn_gpu_available()` indica se há suporte e um dispositivo utilizável; `nn_gpu_device_name()`
+  devolve o nome dele (string vazia se não houver). Consultar inicializa a GPU.
+- `nn_gpu_enabled()` indica se a GPU está em uso; só é verdadeiro depois de `nn_gpu_set_enabled(1)`
+  e se houver GPU. `NNW_GPU=1` no ambiente liga a GPU na partida do processo.
+- `nn_gpu_init()` inicializa a GPU e devolve se ela está disponível. No WebAssembly essa chamada
+  é assíncrona, e `nn_gpu_set_blocking` e `nn_materialize` existem para esse caso (veja o guia de
+  TypeScript); em código nativo você não precisa delas.
+- Sem GPU, ou em modelos com camadas sem kernel de GPU, tudo continua na CPU.
+

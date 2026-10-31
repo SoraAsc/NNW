@@ -11,8 +11,12 @@
 // difference, so it is cheap while training and a single linear scan while only collecting.
 class GpuParameterCache {
 public:
-  nnw::backend::gpu::DeviceArray weights(const Tensor &host) { return get(host, uploaded_w_, dev_w_); }
-  nnw::backend::gpu::DeviceArray biases(const Tensor &host) { return get(host, uploaded_b_, dev_b_); }
+  nnw::backend::gpu::DeviceArray weights(const Tensor &host) {
+    return get(host, uploaded_w_, dev_w_);
+  }
+  nnw::backend::gpu::DeviceArray biases(const Tensor &host) {
+    return get(host, uploaded_b_, dev_b_);
+  }
 
 private:
   static nnw::backend::gpu::DeviceArray get(const Tensor &host, std::vector<float> &snapshot,

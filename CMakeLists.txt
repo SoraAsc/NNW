@@ -27,6 +27,11 @@ file(GLOB_RECURSE LIB_SRCS CONFIGURE_DEPENDS
 # -----------------------
 # Library Target
 # -----------------------
+# Optional GPU backend (WebGPU). Native builds link wgpu-native; WebAssembly builds use
+# Emscripten's emdawnwebgpu port and JSPI so the module can wait for the browser's GPU. Off by
+# default; the CPU path is always kept and used as the fallback.
+option(NNW_ENABLE_WEBGPU "Accelerate dense/conv layers with WebGPU" OFF)
+
 if(EMSCRIPTEN)
   message(STATUS "Building for WebAssembly")
 
@@ -38,37 +43,68 @@ if(EMSCRIPTEN)
     "-sEXPORTED_FUNCTIONS=@${CMAKE_CURRENT_SOURCE_DIR}/exported_functions.json"
     "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8','HEAP32','HEAPU32','ccall','cwrap','FS','UTF8ToString','getExceptionMessage','addFunction','removeFunction']"
     "-sALLOW_TABLE_GROWTH=1"
-    "-fexceptions"
     "--no-entry"
   )
+  # JavaScript-based exceptions (-fexceptions) route every try/catch through JS invoke_ shims,
+  # which cannot coexist with JSPI suspension; the GPU build uses WebAssembly exceptions.
+  set(NNW_WASM_EH "-fexceptions")
+
+  set(NNW_WASM_NAME "nn")
+  set(NNW_WASM_GPU_COMPILE "")
+  if(NNW_ENABLE_WEBGPU)
+    set(NNW_WASM_EH "-fwasm-exceptions")
+    # A separate artifact (nn_gpu*): every export that can wait for the GPU returns a Promise.
+    set(NNW_WASM_NAME "nn_gpu")
+    set(NNW_WASM_GPU_COMPILE "--use-port=emdawnwebgpu")
+    list(APPEND WASM_COMMON_LINK_OPTIONS
+      "--use-port=emdawnwebgpu"
+      "-sJSPI"
+      "-sJSPI_EXPORTS=@${CMAKE_CURRENT_SOURCE_DIR}/exported_jspi_functions.json"
+    )
+  endif()
 
   # 1. Legacy Target (CommonJS - nn.js)
   add_executable(nn ${LIB_SRCS})
   set_target_properties(nn PROPERTIES
-    OUTPUT_NAME "nn"
+    OUTPUT_NAME "${NNW_WASM_NAME}"
     PREFIX ""
     SUFFIX ".js"
   )
-  target_compile_options(nn PRIVATE -O3 -fexceptions)
+  target_compile_options(nn PRIVATE -O3 ${NNW_WASM_EH} ${NNW_WASM_GPU_COMPILE})
+  if(NNW_ENABLE_WEBGPU)
+    target_compile_definitions(nn PRIVATE NNW_ENABLE_WEBGPU=1)
+  endif()
   target_link_options(nn PRIVATE
     ${WASM_COMMON_LINK_OPTIONS}
+    ${NNW_WASM_EH}
     "-sMODULARIZE=1"
     "-sEXPORT_NAME=createNNModule"
   )
 
+  set_property(TARGET nn APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/exported_functions.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/exported_jspi_functions.json")
+
   # 2. Modern Target (ES Module - nn.mjs)
   add_executable(nn_mjs ${LIB_SRCS})
   set_target_properties(nn_mjs PROPERTIES
-    OUTPUT_NAME "nn_esm"
+    OUTPUT_NAME "${NNW_WASM_NAME}_esm"
     PREFIX ""
     SUFFIX ".mjs"
   )
-  target_compile_options(nn_mjs PRIVATE -O3 -fexceptions)
+  target_compile_options(nn_mjs PRIVATE -O3 ${NNW_WASM_EH} ${NNW_WASM_GPU_COMPILE})
+  if(NNW_ENABLE_WEBGPU)
+    target_compile_definitions(nn_mjs PRIVATE NNW_ENABLE_WEBGPU=1)
+  endif()
   target_link_options(nn_mjs PRIVATE
     ${WASM_COMMON_LINK_OPTIONS}
+    ${NNW_WASM_EH}
     "-sEXPORT_ES6=1"
     "-sUSE_ES6_IMPORT_META=1"
   )
+  set_property(TARGET nn_mjs APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/exported_functions.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/exported_jspi_functions.json")
 
 else()
   message(STATUS "Building native library")
@@ -96,7 +132,6 @@ else()
 
   # Optional GPU backend (WebGPU through wgpu-native). Off by default; the CPU path is always
   # kept and used as the fallback when no suitable device exists.
-  option(NNW_ENABLE_WEBGPU "Accelerate dense/conv layers with WebGPU (wgpu-native)" OFF)
   if(NNW_ENABLE_WEBGPU)
     set(WGPU_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wgpu-native" CACHE PATH
         "Directory with the wgpu-native release (include/ and lib/)")

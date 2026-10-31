@@ -149,9 +149,14 @@ void Conv2DLayer::materialize_host_caches() {
   const auto &s = dev_shape;
   input_cache = Tensor({s.batch, s.channels, s.height, s.width});
   output_cache = Tensor({s.batch, s.filters, s.output_height, s.output_width});
-  nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel());
-  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
-  host_stale = false;
+  const bool ok = nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel()) &&
+                  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
+  if (ok) {
+    host_stale = false;
+  } else { // reading back is not possible right now (e.g. a WebAssembly call that cannot wait)
+    input_cache = Tensor();
+    output_cache = Tensor();
+  }
 }
 
 void Conv2DLayer::update(float learning_rate) {

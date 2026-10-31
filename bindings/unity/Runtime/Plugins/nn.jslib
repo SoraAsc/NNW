@@ -324,6 +324,24 @@ mergeInto(LibraryManager.library, {
   },
 
   // GPU acceleration is native-only; the WebAssembly build reports it as unavailable.
+  nn_gpu_init__sig: 'i',
+  nn_gpu_init__deps: ['$NNState'],
+  nn_gpu_init: function () {
+    return NNState.module._nn_gpu_init();
+  },
+
+  nn_gpu_set_blocking__sig: 'vi',
+  nn_gpu_set_blocking__deps: ['$NNState'],
+  nn_gpu_set_blocking: function (allowed) {
+    NNState.module._nn_gpu_set_blocking(allowed);
+  },
+
+  nn_materialize__sig: 'vi',
+  nn_materialize__deps: ['$NNState'],
+  nn_materialize: function (model) {
+    NNState.module._nn_materialize(model);
+  },
+
   nn_gpu_available__sig: 'i',
   nn_gpu_available__deps: ['$NNState'],
   nn_gpu_available: function () {

@@ -69,6 +69,13 @@ wasm:
     emcmake cmake -S . -B {{WASM_BUILD_DIR}}
     cmake --build {{WASM_BUILD_DIR}} --config Release --parallel
 
+# Build the WebAssembly runtime with WebGPU (needs the Emscripten emdawnwebgpu port; the browser
+# must support WebGPU and JSPI). Produces build-wasm-gpu/nn_gpu_esm.{mjs,wasm}, which the
+# TypeScript package uses for createNNW({ gpu: "auto" }).
+wasm-gpu:
+    emcmake cmake -S . -B build-wasm-gpu -DNNW_ENABLE_WEBGPU=ON
+    cmake --build build-wasm-gpu --config Release --parallel
+
 # Build the TypeScript package using the existing WebAssembly runtime.
 typescript: wasm
     cd bindings/typescript && pnpm install --frozen-lockfile && pnpm build

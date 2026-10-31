@@ -161,6 +161,14 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
   }
 }
 
+int nn_gpu_init(void) { return nnw::backend::gpu::available() ? 1 : 0; }
+void nn_gpu_set_blocking(int allowed) { nnw::backend::gpu::set_blocking_allowed(allowed != 0); }
+void nn_materialize(NN_Model *model) {
+  if (!model)
+    return;
+  for (const auto &layer : model->impl.layers())
+    layer->materialize_host_caches();
+}
 int nn_gpu_available(void) { return nnw::backend::gpu::available() ? 1 : 0; }
 int nn_gpu_enabled(void) { return nnw::backend::gpu::enabled() ? 1 : 0; }
 void nn_gpu_set_enabled(int enabled) { nnw::backend::gpu::set_enabled(enabled != 0); }
