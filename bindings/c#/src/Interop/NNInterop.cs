@@ -53,6 +53,24 @@ namespace NNW.Interop
         public static extern void nn_add_dense(IntPtr model, UIntPtr units, Activation act);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_gpu_available();
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int nn_gpu_enabled();
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_gpu_set_enabled(int enabled);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr nn_gpu_device_name();
+
+        public static string GpuDeviceName()
+        {
+            IntPtr ptr = nn_gpu_device_name();
+            return ptr == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(ptr) ?? "";
+        }
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr nn_get_input_dim(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]

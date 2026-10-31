@@ -81,3 +81,25 @@ model.AddDense(1, Activation.SIGMOID);
 Treino e predição recebem `float[batch, features]`. Organize cada amostra por canal, linha e coluna.
 
 Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
+
+## GPU (opcional)
+
+Camadas `Dense` e `Conv2D` grandes podem rodar na GPU (WebGPU). Isso exige uma biblioteca nativa
+compilada com `-DNNW_ENABLE_WEBGPU=ON` (veja o README) e uma GPU real; sem isso tudo roda na CPU e
+os membros abaixo apenas informam que a GPU não está disponível. Os modelos não mudam: o mesmo
+código C# usa a GPU automaticamente quando ela está ativa.
+
+```csharp
+using NNW.Core.NN;
+
+Console.WriteLine(Gpu.IsAvailable);          // a biblioteca tem GPU e encontrou um dispositivo
+Console.WriteLine(Gpu.DeviceName ?? "CPU");  // nome da GPU em uso, ou null na CPU
+
+Gpu.IsEnabled = false;  // força os kernels de CPU (por exemplo, para comparar resultados)
+Gpu.IsEnabled = true;   // volta a usar a GPU, se disponível
+```
+
+A variável de ambiente `NNW_GPU=0` define o valor inicial como desligado. Apenas modelos cujas
+camadas sejam `Dense`, `Conv2D` e `Flatten` com ativação elementwise usam a GPU, e só com lotes
+grandes o bastante para compensar a transferência. O exemplo `dotnet run --project bindings/c# -- gpu`
+compara o tempo de uma predição na CPU e na GPU.

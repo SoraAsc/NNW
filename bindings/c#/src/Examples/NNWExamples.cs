@@ -14,7 +14,8 @@ public static class NNWExamples
             Console.WriteLine("  1. XOR supervised learning");
             Console.WriteLine("  2. Q-learning corridor");
             Console.WriteLine("  3. Discrete PPO rollout");
-            Console.Write("Example [1-3]: ");
+            Console.WriteLine("  4. CPU vs GPU forward pass");
+            Console.Write("Example [1-4]: ");
             choice = Console.ReadLine()?.Trim().ToLowerInvariant() ?? "";
         }
 
@@ -26,9 +27,42 @@ public static class NNWExamples
             case "q-learning": RunQLearning(); break;
             case "3":
             case "ppo": RunPpo(); break;
+            case "4":
+            case "gpu": RunGpu(); break;
             default:
-                throw new ArgumentException("Choose 1 (xor), 2 (q-learning), or 3 (ppo).");
+                throw new ArgumentException("Choose 1 (xor), 2 (q-learning), 3 (ppo), or 4 (gpu).");
         }
+    }
+
+    private static void RunGpu()
+    {
+        Console.WriteLine($"GPU available: {Gpu.IsAvailable}");
+        Console.WriteLine($"GPU in use:    {Gpu.DeviceName ?? "none (CPU kernels)"}");
+
+        using var model = Model.Create(2, 42, 42);
+        model.AddConv2D(32, 5, 5, Activation.RELU, strideHeight: 2, strideWidth: 2);
+        model.AddConv2D(64, 3, 3, Activation.RELU, strideHeight: 2, strideWidth: 2);
+        model.AddFlatten();
+        model.AddDense(128, Activation.RELU);
+        model.AddDense(10, Activation.LINEAR);
+
+        const int batch = 64;
+        var input = new float[batch, 2 * 42 * 42];
+        var random = new Random(1);
+        for (int i = 0; i < batch; i++)
+            for (int j = 0; j < 2 * 42 * 42; j++)
+                input[i, j] = (float)random.NextDouble();
+
+        foreach (bool useGpu in new[] { false, true })
+        {
+            if (useGpu && !Gpu.IsAvailable) break;
+            Gpu.IsEnabled = useGpu;
+            model.Predict(input);  // warm-up (pipelines are compiled on first use)
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 20; i++) model.Predict(input);
+            Console.WriteLine($"{(useGpu ? "GPU" : "CPU")}: {timer.Elapsed.TotalMilliseconds / 20:F2} ms per forward pass (batch {batch})");
+        }
+        Gpu.IsEnabled = true;
     }
 
     private static void RunXor()

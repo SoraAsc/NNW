@@ -7,6 +7,23 @@ if (args.Length == 2)
     return;
 }
 
+static void CheckGpuApi()
+{
+    // The CPU-only test library reports "unavailable"; a GPU build reports its device.
+    // Either way the members must agree with each other and toggling must round-trip.
+    bool available = Gpu.IsAvailable;
+    if (!available)
+    {
+        Check(!Gpu.IsEnabled && Gpu.DeviceName == null, "GPU members without a GPU");
+        return;
+    }
+    Gpu.IsEnabled = true;
+    Check(Gpu.IsEnabled && !string.IsNullOrEmpty(Gpu.DeviceName), "GPU device name");
+    Gpu.IsEnabled = false;
+    Check(!Gpu.IsEnabled && Gpu.DeviceName == null, "GPU disable");
+    Gpu.IsEnabled = true;
+}
+
 static void Check(bool condition, string message)
 {
     if (!condition)
@@ -113,6 +130,8 @@ using (var agent = QLearningAgent.Create(3, 2, 0.5f))
         File.Delete(path);
     }
 }
+CheckGpuApi();
+
 Console.WriteLine("Native binding integration passed");
 
 using (var cnn = Model.Create(1, 6, 6))
