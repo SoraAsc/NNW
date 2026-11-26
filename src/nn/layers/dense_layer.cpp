@@ -180,23 +180,9 @@ std::string DenseLayer::info() {
 
 std::string DenseLayer::detailed_info() {
   std::ostringstream oss;
-  oss << "Dense Layer:\n";
-  oss << "Input shape: ";
-  for (auto s : input_cache.shape()) oss << s << " ";
-  oss << "\nWeights (" << weights.shape()[0] << "x" << weights.shape()[1] << "):\n";
-
-  for (size_t i = 0; i < weights.numel(); ++i) {
-    oss << std::fixed << std::setprecision(3) << weights.data()[i] << " ";
-    if ((i+1) % weights.shape()[1] == 0) oss << "\n";
-  }
-
-  oss << "Bias (" << biases.numel() << "): ";
-  for (size_t i = 0; i < biases.numel(); ++i) oss << biases.data()[i] << " ";
-  oss << "\n";
-
-  oss << "Last input cache (" << input_cache.numel() << "): ";
-  for (size_t i = 0; i < input_cache.numel(); ++i) oss << input_cache.data()[i] << " ";
-  oss << "\n";
-
+  oss << info()
+      << "\nShape: " << weights.shape()[1] << " -> " << weights.shape()[0]
+      << "\nWeights: " << weights.numel()
+      << "\nBiases: " << biases.numel();
   return oss.str();
 }

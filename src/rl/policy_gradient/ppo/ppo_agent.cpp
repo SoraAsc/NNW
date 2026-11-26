@@ -224,10 +224,6 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
 
       float e_loss = entropy_loss(eval.entropy);
 
-      (void)a_loss; // suppress unused-variable warning (maybe i will use it later...)
-      (void)v_loss;
-      (void)e_loss;
-
       // 2c. Backward: critic
       // Loss w.r.t. critic output (values): dL_value / d(values)
       Tensor grad_val = grad_value_loss(batch.returns, eval.values, value_loss_coef);
@@ -258,8 +254,10 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
         update.policy_loss = a_loss;
         update.value_loss = v_loss;
         update.entropy = -e_loss;
-        update.actor_state = policy.get_actor().inspect_state();
-        update.critic_state = policy.get_critic().inspect_state();
+        if (callback_include_state) {
+          update.actor_state = policy.get_actor().inspect_state();
+          update.critic_state = policy.get_critic().inspect_state();
+        }
         update_callback(update);
       }
     }
@@ -269,16 +267,13 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
   rollout_buffer.clear();
 }
 
-void PPOAgent::on_update(PPOUpdateCallback callback)
+void PPOAgent::on_update(PPOUpdateCallback callback, bool include_model_state)
 {
   update_callback = std::move(callback);
+  callback_include_state = include_model_state;
 }
 
 void PPOAgent::set_training(bool enabled)
 {
-  if (training == enabled) return;
   training = enabled;
-  // Stored log-probabilities belong to the previous mode/policy interaction.
-  // Never carry a partial training rollout across an evaluation interval.
-  rollout_buffer.clear();
 }

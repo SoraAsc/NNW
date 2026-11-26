@@ -39,6 +39,7 @@ private:
   bool training = true;
   std::size_t update_step = 0;
   PPOUpdateCallback update_callback;
+  bool callback_include_state = true;
 
 public:
   PPOAgent(
@@ -71,7 +72,7 @@ public:
     const Tensor& values);
 
   void train(const Tensor& next_value, const Tensor& next_is_terminal);
-  void on_update(PPOUpdateCallback callback);
+  void on_update(PPOUpdateCallback callback, bool include_model_state = true);
 
   void set_training(bool enabled);
   [[nodiscard]] bool is_training() const { return training; }

@@ -58,6 +58,15 @@ Tensor make_matrix_tensor(const float *values, size_t rows, size_t cols) {
   return Tensor(data, {rows, cols});
 }
 
+std::unique_ptr<Optimizer> make_ppo_optimizer(Model &model, NNW_Optimizer optimizer_type,
+                                              float learning_rate) {
+  // PPO performs better without weight decay shrinking policy/value heads across rollouts.
+  if (static_cast<OptimizerType>(optimizer_type) == OptimizerType::ADAMW) {
+    return std::make_unique<AdamW>(model, learning_rate, 0.9f, 0.999f, 1e-5f, 0.0f);
+  }
+  return create_optimizer(model, static_cast<OptimizerType>(optimizer_type), learning_rate);
+}
+
 } // namespace
 
 RL_PPOAgent *rl_ppo_create_agent(NN_Model *actor_model, NN_Model *critic_model,
@@ -121,10 +130,8 @@ RL_PPOAgent *rl_ppo_create_agent(NN_Model *actor_model, NN_Model *critic_model,
   }
 
   try {
-    agent->actor_optimizer =
-        create_optimizer(*actor_impl, static_cast<OptimizerType>(optimizer_type), learning_rate);
-    agent->critic_optimizer =
-        create_optimizer(*critic_impl, static_cast<OptimizerType>(optimizer_type), learning_rate);
+    agent->actor_optimizer = make_ppo_optimizer(*actor_impl, optimizer_type, learning_rate);
+    agent->critic_optimizer = make_ppo_optimizer(*critic_impl, optimizer_type, learning_rate);
   } catch (...) {
     set_ppo_error("Could not create PPO optimizers");
     delete agent;
@@ -245,19 +252,20 @@ void rl_ppo_set_update_callback(RL_PPOAgent *agent, RL_PPOUpdateCallback callbac
   }
   agent->callback = callback;
   agent->callback_user_data = user_data;
-  // Only hook the agent while a callback is registered: building the update snapshot
-  // (inspect_state of both models) per minibatch is costly and wasted if nobody listens.
   if (!callback) {
-    agent->impl->on_update(nullptr);
+    agent->impl->on_update(nullptr, false);
     return;
   }
-  agent->impl->on_update([agent](const PPOUpdate &update) {
-    if (agent->callback) {
-      agent->callback(update.policy_loss, update.value_loss, update.entropy, update.epoch,
-                      update.step, agent->actor_model, agent->critic_model,
-                      agent->callback_user_data);
-    }
-  });
+  // Forward the live model handles without materializing discarded C++ ModelState snapshots.
+  agent->impl->on_update(
+      [agent](const PPOUpdate &update) {
+        if (agent->callback) {
+          agent->callback(update.policy_loss, update.value_loss, update.entropy, update.epoch,
+                          update.step, agent->actor_model, agent->critic_model,
+                          agent->callback_user_data);
+        }
+      },
+      false);
 }
 
 void rl_ppo_collect_step(RL_PPOAgent *agent, const float *states, size_t batch_size,

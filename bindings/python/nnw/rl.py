@@ -49,8 +49,8 @@ class PPOUpdate:
     entropy: float
     epoch: int
     step: int
-    actor_state: ModelState
-    critic_state: ModelState
+    actor_state: ModelState | None
+    critic_state: ModelState | None
 
 
 def _positive_int(value: int, name: str) -> int:
@@ -494,7 +494,8 @@ class PPOAgent:
             raise RuntimeError("PPOAgent is closed")
         _ffi.lib.rl_ppo_set_training(self._handle, int(enabled))
 
-    def set_update_callback(self, callback: Callable[[PPOUpdate], None] | None) -> None:
+    def set_update_callback(self, callback: Callable[[PPOUpdate], None] | None,
+                            *, include_state: bool = True) -> None:
         if not self._handle:
             raise RuntimeError("PPOAgent is closed")
         if callback is not None and not callable(callback):
@@ -509,9 +510,10 @@ class PPOAgent:
         def dispatch(policy_loss, value_loss, entropy, epoch, step,
                      actor_handle, critic_handle, _user_data):
             try:
+                actor_state = self.actor.inspect() if include_state else None
+                critic_state = self.critic.inspect() if include_state else None
                 callback(PPOUpdate(float(policy_loss), float(value_loss), float(entropy),
-                                   int(epoch), int(step),
-                                   self.actor.inspect(), self.critic.inspect()))
+                                   int(epoch), int(step), actor_state, critic_state))
             except BaseException as exc:
                 self._callback_errors.append(exc)
 
@@ -525,8 +527,8 @@ class PPOAgent:
         if state_array.shape != (self.num_envs, self.state_dim):
             raise ValueError(f"states must have shape ({self.num_envs}, {self.state_dim})")
         actions = np.empty((self.num_envs, self.action_dim), dtype=np.float32)
-        log_probs = np.empty(self.num_envs, dtype=np.float32)
-        values = np.empty(self.num_envs, dtype=np.float32)
+        log_probs = np.empty((self.num_envs,), dtype=np.float32)
+        values = np.empty((self.num_envs,), dtype=np.float32)
         _ffi.lib.rl_ppo_clear_last_error()
         _ffi.lib.rl_ppo_collect_step(self._handle, _ptr(state_array), self.num_envs,
                                      _ptr(actions), _ptr(log_probs), _ptr(values))

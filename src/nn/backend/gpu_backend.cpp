@@ -337,7 +337,15 @@ private:
     instance_descriptor.requiredFeatures = features;
     instance_ = wgpuCreateInstance(&instance_descriptor);
 #else
-    instance_ = wgpuCreateInstance(nullptr);
+    // Restrict wgpu-native to primary backends (Vulkan, Metal, DX12). Probing the secondary
+    // GL/EGL backend can panic inside wgpu-hal when another library (e.g. libretro/OpenCV)
+    // already holds an EGL/GL context in the same process.
+    WGPUInstanceExtras extras{};
+    extras.chain.sType = static_cast<WGPUSType>(WGPUSType_InstanceExtras);
+    extras.backends = WGPUInstanceBackend_Primary;
+    WGPUInstanceDescriptor instance_descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+    instance_descriptor.nextInChain = &extras.chain;
+    instance_ = wgpuCreateInstance(&instance_descriptor);
 #endif
     if (!instance_)
       return;
@@ -797,5 +805,4 @@ bool conv2d_backward(const float *input, const float *weights, const float *grad
 }
 
 } // namespace nnw::backend::gpu
-
 #endif // NNW_ENABLE_WEBGPU

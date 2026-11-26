@@ -70,6 +70,16 @@ class RLBindingTests(unittest.TestCase):
                 self.assertEqual(len(updates), 1)
                 self.assertTrue(np.isfinite(updates[0].policy_loss))
                 self.assertIsNotNone(updates[0].actor_state.layers[0].parameters[0].stats)
+                updates.clear()
+                agent.set_update_callback(updates.append, include_state=False)
+                for _ in range(2):
+                    actions, log_probs, values = agent.collect_step(states)
+                    agent.store_transition(states, actions, log_probs, [1], [0], values)
+                agent.train([0], [0])
+                self.assertEqual(len(updates), 1)
+                self.assertTrue(np.isfinite(updates[0].policy_loss))
+                self.assertIsNone(updates[0].actor_state)
+                self.assertIsNone(updates[0].critic_state)
                 agent.set_update_callback(None)
                 agent.training = False
                 np.testing.assert_array_equal(agent.collect_step(states)[0], agent.collect_step(states)[0])
