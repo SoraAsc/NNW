@@ -133,80 +133,38 @@ void RolloutBuffer::compute_returns_and_advantages(
 }
 
 
-std::vector<TransitionBatch> RolloutBuffer::get_shuffled_minibatches(size_t batch_size) const {
-  const size_t total = current_step * num_environments;
-  if (total == 0) return {};
-
-  // Shuffled flat indices: flat_idx → step = idx/E, env = idx%E
-  std::vector<size_t> indices(total);
+std::vector<size_t> RolloutBuffer::shuffled_indices() const {
+  std::vector<size_t> indices(current_step * num_environments);
   std::iota(indices.begin(), indices.end(), 0);
-  {
-    std::mt19937 rng(std::random_device{}());
-    std::shuffle(indices.begin(), indices.end(), rng);
-  }
+  std::mt19937 rng(std::random_device{}());
+  std::shuffle(indices.begin(), indices.end(), rng);
+  return indices;
+}
 
-  auto extract = [&](const Tensor& buf, size_t flat_idx) -> Tensor
-  {
-    size_t step = flat_idx / num_environments;
-    size_t env = flat_idx % num_environments;
-    TensorView step_view = buf.row_view(step);
-    TensorView env_view = step_view.row_view(env);
-    const TensorView& read_only_view = env_view;
-    return Tensor(std::vector<float>(read_only_view.data(),
-                                     read_only_view.data() + read_only_view.numel()),
-                  env_view.shape());
+TransitionBatch RolloutBuffer::gather(const size_t* indices, size_t count) const {
+  // index -> step = index / num_environments, env = index % num_environments. Rows are stored
+  // contiguously as [step, env, ...] with room for max_environments per step.
+  const auto copy_rows = [&](const Tensor& source, const std::vector<size_t>& element_shape) {
+    std::vector<size_t> shape = element_shape;
+    shape.insert(shape.begin(), count);
+    Tensor out(shape);
+    const size_t width = source.numel() / (max_steps * max_environments);
+    for (size_t i = 0; i < count; ++i) {
+      const size_t row =
+          (indices[i] / num_environments) * max_environments + indices[i] % num_environments;
+      std::copy_n(source.data() + row * width, width, out.data() + i * width);
+    }
+    return out;
   };
 
-  // Pre-measure element sizes from the first index
-  size_t state_elem_n = extract(states,  indices[0]).numel();
-  size_t action_elem_n = extract(actions, indices[0]).numel();
-
-  std::vector<TransitionBatch> batches;
-  batches.reserve((total + batch_size - 1) / batch_size);
-
-  for (size_t start = 0; start < total; start += batch_size)
-  {
-    size_t end = std::min(start + batch_size, total);
-    size_t bs = end - start;
-
-    std::vector<float> b_states(bs * state_elem_n);
-    std::vector<float> b_actions(bs * action_elem_n);
-    std::vector<float> b_lp(bs), b_ret(bs), b_adv(bs), b_val(bs);
-
-    for (size_t i = 0; i < bs; ++i)
-    {
-      size_t idx = indices[start + i];
-
-      Tensor se = extract(states,  idx);
-      std::copy(se.data(), se.data() + state_elem_n, b_states.begin() + i * state_elem_n);
-
-      Tensor ae = extract(actions, idx);
-      std::copy(ae.data(), ae.data() + action_elem_n, b_actions.begin() + i * action_elem_n);
-
-      b_lp [i] = extract(log_probs, idx).data()[0];
-      b_ret[i] = extract(returns, idx).data()[0];
-      b_adv[i] = extract(advantages, idx).data()[0];
-      b_val[i] = extract(values, idx).data()[0];
-    }
-
-    auto batch_state_shape = state_shape;
-    batch_state_shape.insert(batch_state_shape.begin(), bs);
-
-    auto batch_action_shape = action_shape;
-    batch_action_shape.insert(batch_action_shape.begin(), bs);
-
-    TransitionBatch batch;
-    batch.states = Tensor(b_states, batch_state_shape);
-    batch.actions = Tensor(b_actions, batch_action_shape);
-    batch.log_probs = Tensor(b_lp, {bs});
-    batch.returns = Tensor(b_ret, {bs});
-    batch.advantages = Tensor(b_adv, {bs});
-    batch.values = Tensor(b_val, {bs});
-
-    batches.push_back(std::move(batch));
-  }
-
-  return batches;
+  TransitionBatch batch;
+  batch.states = copy_rows(states, state_shape);
+  batch.actions = copy_rows(actions, action_shape);
+  batch.log_probs = copy_rows(log_probs, {});
+  batch.returns = copy_rows(returns, {});
+  batch.advantages = copy_rows(advantages, {});
+  batch.values = copy_rows(values, {});
+  return batch;
 }
 
 void RolloutBuffer::clear()

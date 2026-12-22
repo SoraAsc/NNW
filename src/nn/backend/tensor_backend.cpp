@@ -23,7 +23,29 @@ namespace nnw::backend::cpu {
     for (std::size_t i = 0; i < m; ++i) {
       float* out_row = out + i * n;
       std::fill_n(out_row, n, row_bias ? row_bias[i] : 0.0f);
-      for (std::size_t k_idx = 0; k_idx < k; ++k_idx) {
+      std::size_t k_idx = 0;
+      // Eight rows of b per pass keep the running sums in registers instead of loading and
+      // storing out_row for every row. The order of the additions is unchanged.
+      for (; k_idx + 8 <= k; k_idx += 8) {
+        const float* a_values = a + i * k + k_idx;
+        const float* b_rows = b + k_idx * n;
+        __m256 values[8];
+        for (std::size_t r = 0; r < 8; ++r) values[r] = _mm256_set1_ps(a_values[r]);
+        std::size_t j = 0;
+        for (; j + 16 <= n; j += 16) {
+          __m256 low = _mm256_loadu_ps(out_row + j);
+          __m256 high = _mm256_loadu_ps(out_row + j + 8);
+          for (std::size_t r = 0; r < 8; ++r) {
+            low = _mm256_fmadd_ps(values[r], _mm256_loadu_ps(b_rows + r * n + j), low);
+            high = _mm256_fmadd_ps(values[r], _mm256_loadu_ps(b_rows + r * n + j + 8), high);
+          }
+          _mm256_storeu_ps(out_row + j, low);
+          _mm256_storeu_ps(out_row + j + 8, high);
+        }
+        for (; j < n; ++j)
+          for (std::size_t r = 0; r < 8; ++r) out_row[j] += a_values[r] * b_rows[r * n + j];
+      }
+      for (; k_idx < k; ++k_idx) {
         const __m256 value_vec = _mm256_set1_ps(a[i * k + k_idx]);
         const float* b_row = b + k_idx * n;
         std::size_t j = 0;

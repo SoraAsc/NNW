@@ -46,7 +46,11 @@ public:
 
   void compute_returns_and_advantages(const Tensor& next_value, const Tensor& next_is_terminal, float gamma, float gae_lambda);
 
-  std::vector<TransitionBatch> get_shuffled_minibatches(size_t batch_size) const;
+  // Indices of every stored transition in random order, to be split into minibatches.
+  std::vector<size_t> shuffled_indices() const;
+  // Copies `count` transitions into a batch. Building one minibatch at a time keeps a single
+  // copy of the observations alive instead of a second copy of the whole rollout.
+  TransitionBatch gather(const size_t* indices, size_t count) const;
 
   void clear();
 

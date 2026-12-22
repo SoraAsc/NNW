@@ -62,7 +62,7 @@ int main() {
     Tensor row(std::vector<float>{0.0f}, {1, 1});
     buffer.insert(row, row, scalar(0.0f), scalar(-12.0f), scalar(terminal), scalar(0.0f));
     buffer.compute_returns_and_advantages(scalar(100.0f), scalar(next_terminal), 0.99f, 0.95f);
-    return buffer.get_shuffled_minibatches(1)[0].returns.data()[0];
+    return buffer.gather(buffer.shuffled_indices().data(), 1).returns.data()[0];
   };
   failures += std::fabs(last_step_return(0.0f, 0.0f) - 87.0f) > 1e-3f;
   failures += std::fabs(last_step_return(1.0f, 0.0f) + 12.0f) > 1e-3f;

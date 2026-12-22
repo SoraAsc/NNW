@@ -15,6 +15,13 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Makefile and Ninja generators ignore `--config Release` and build without optimisation unless
+# a build type is set, so default to Release.
+get_property(NNW_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT NNW_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
 # -----------------------
@@ -154,7 +161,7 @@ else()
   # Examples
   # -----------------------
 option(BUILD_EXAMPLES "Build example executables" ON)
-option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" OFF)
+option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" ON)
   if(NNW_ENABLE_SIMD)
     target_compile_definitions(nn PRIVATE NNW_ENABLE_SIMD=1)
   endif()

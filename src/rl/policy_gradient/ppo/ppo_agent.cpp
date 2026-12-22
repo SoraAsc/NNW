@@ -207,15 +207,17 @@ void PPOAgent::train(const Tensor& next_value, const Tensor& next_is_terminal)
   // 2. Optimisation loop
   for (size_t epoch = 0; epoch < epochs; ++epoch)
   {
-    std::vector<TransitionBatch> batches = rollout_buffer.get_shuffled_minibatches(minibatch_size);
+    const std::vector<size_t> indices = rollout_buffer.shuffled_indices();
 
-    for (const TransitionBatch& batch : batches)
+    for (size_t start = 0; start < indices.size(); start += minibatch_size)
     {
+      TransitionBatch batch = rollout_buffer.gather(
+          indices.data() + start, std::min(minibatch_size, indices.size() - start));
       size_t B = batch.states.shape()[0];
 
       // 2a. Forward pass
       // evaluate() runs actor_net and critic_net forward under current params.
-      EvaluationOutput eval = policy.evaluate(batch.states, batch.actions);
+      EvaluationOutput eval = policy.evaluate(std::move(batch.states), batch.actions);
 
       // 2b. Compute scalar losses (for logging / early-stop)
       float a_loss = actor_loss(eval.log_probs, batch.log_probs, batch.advantages, clip_range);

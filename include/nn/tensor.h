@@ -34,7 +34,8 @@ public:
 
   // Reshape — total elements must be unchanged.
   // Pass (size_t)-1 for at most one dimension to infer it automatically.
-  Tensor reshape(const std::vector<size_t>& new_shape) const;
+  Tensor reshape(const std::vector<size_t>& new_shape) const &;
+  Tensor reshape(const std::vector<size_t>& new_shape) &&; // reuses the storage, no copy
 
   // Gather rows along axis 0 by index list.
   // Returns tensor whose leading dim == indices.size().

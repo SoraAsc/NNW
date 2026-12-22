@@ -301,84 +301,114 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>,
 }
 )";
 
-// Gradients of the convolution weights and biases.
+// Gradient of the convolution weights as an implicit GEMM: rows are filters, columns are
+// (channel, ky, kx) and the reduction runs over (sample, output position).
 //
-// One workgroup per weight: its 128 threads split the sum over (sample_index, output position) and
-// then reduce the partial sums in workgroup memory. The workgroups of weight (channel 0, ky 0,
-// kx 0) of each filter also reduce that filter's bias gradient.
+// The result is small but the reduction is long, so it is split into `m` slices of `k` tiles.
+// Each slice is one layer of workgroups and writes its own partial sums; kSumSlices adds them.
 inline constexpr const char *kConvBackwardWeights = R"(
 @group(0) @binding(1) var<storage, read> grad_output: array<f32>;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
-@group(0) @binding(3) var<storage, read_write> grad_weights: array<f32>;
-@group(0) @binding(4) var<storage, read_write> grad_bias: array<f32>;
+@group(0) @binding(3) var<storage, read_write> slice_sums: array<f32>;
+
+@compute @workgroup_size(16, 16)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>,
+        @builtin(local_invocation_id) lid: vec3<u32>) {
+  let depth = p.c * p.kh * p.kw;
+  let positions = p.oh * p.ow;
+  let terms = p.b * positions;
+  let filter_index = gid.y;
+  let tap = gid.x;
+  let slice = gid.z;
+
+  let kx = tap % p.kw;
+  let ky = (tap / p.kw) % p.kh;
+  let channel = (tap / p.kw) / p.kh;
+
+  var acc = 0.0;
+  for (var tile = 0u; tile < p.k; tile++) {
+    let first = (slice * p.k + tile) * TILE;
+
+    // Left operand: the output gradient of this filter at reduction index a_k.
+    let a_k = first + lid.x;
+    var gradient = 0.0;
+    if (filter_index < p.f && a_k < terms) {
+      gradient = grad_output[((a_k / positions) * p.f + filter_index) * positions + a_k % positions];
+    }
+    tile_a[lid.y * TILE + lid.x] = gradient;
+
+    // Right operand: the input value under this kernel tap at reduction index b_k.
+    let b_k = first + lid.y;
+    var patch_value = 0.0;
+    if (tap < depth && b_k < terms) {
+      let ox = b_k % p.ow;
+      let oy = (b_k / p.ow) % p.oh;
+      let sample_index = b_k / positions;
+      let iy = i32(oy * p.sh + ky) - i32(p.ph);
+      let ix = i32(ox * p.sw + kx) - i32(p.pw);
+      if (iy >= 0 && iy < i32(p.h) && ix >= 0 && ix < i32(p.w)) {
+        patch_value = input[((sample_index * p.c + channel) * p.h + u32(iy)) * p.w + u32(ix)];
+      }
+    }
+    tile_b[lid.y * TILE + lid.x] = patch_value;
+
+    workgroupBarrier();
+    acc = tile_dot(acc, lid.y, lid.x);
+    workgroupBarrier();
+  }
+  if (filter_index < p.f && tap < depth) {
+    slice_sums[(slice * p.f + filter_index) * depth + tap] = acc;
+  }
+}
+)";
+
+// result[i] = sum over the m slices of slice_sums[slice * n + i].
+inline constexpr const char *kSumSlices = R"(
+@group(0) @binding(1) var<storage, read> slice_sums: array<f32>;
+@group(0) @binding(2) var<storage, read_write> result: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let index = gid.y * p.row_stride + gid.x;
+  if (index >= p.n) {
+    return;
+  }
+  var acc = 0.0;
+  for (var slice = 0u; slice < p.m; slice++) {
+    acc += slice_sums[slice * p.n + index];
+  }
+  result[index] = acc;
+}
+)";
+
+// Gradient of the convolution biases: one workgroup per filter, whose 128 threads split the sum
+// of grad_output over (sample, output position) and reduce it in workgroup memory.
+inline constexpr const char *kConvBackwardBias = R"(
+@group(0) @binding(1) var<storage, read> grad_output: array<f32>;
+@group(0) @binding(2) var<storage, read_write> grad_bias: array<f32>;
 
 const THREADS: u32 = 128u;
-var<workgroup> partial: array<f32, 128>;
+var<workgroup> thread_sums: array<f32, 128>;
 
-// Sums partial[0 .. THREADS) into partial[0].
-fn reduce_partial(thread: u32) {
+@compute @workgroup_size(128)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let thread = lid.x;
+  let filter_index = wg.x;
+  let positions = p.oh * p.ow;
+  var acc = 0.0;
+  for (var i = thread; i < p.b * positions; i += THREADS) {
+    acc += grad_output[((i / positions) * p.f + filter_index) * positions + i % positions];
+  }
+  thread_sums[thread] = acc;
   workgroupBarrier();
   for (var offset = THREADS / 2u; offset > 0u; offset = offset >> 1u) {
     if (thread < offset) {
-      partial[thread] += partial[thread + offset];
+      thread_sums[thread] += thread_sums[thread + offset];
     }
     workgroupBarrier();
   }
-}
-
-@compute @workgroup_size(128)
-fn main(@builtin(workgroup_id) wg: vec3<u32>,
-        @builtin(local_invocation_id) lid: vec3<u32>,
-        @builtin(num_workgroups) workgroup_count: vec3<u32>) {
-  let thread = lid.x;
-  let weight_index = wg.y * workgroup_count.x + wg.x;
-  let weight_count = p.f * p.c * p.kh * p.kw;
-  let valid = weight_index < weight_count;
-
-  // Which weight this workgroup computes.
-  let kx = weight_index % p.kw;
-  let ky = (weight_index / p.kw) % p.kh;
-  let channel = ((weight_index / p.kw) / p.kh) % p.c;
-  let filter_index = ((weight_index / p.kw) / p.kh) / p.c;
-
-  // dW = sum over (sample, output pixel) of grad_output * input patch element.
-  var acc = 0.0;
-  if (valid) {
-    let terms = p.b * p.oh * p.ow;
-    for (var i = thread; i < terms; i += THREADS) {
-      let ox = i % p.ow;
-      let oy = (i / p.ow) % p.oh;
-      let sample_index = (i / p.ow) / p.oh;
-      let iy = i32(oy * p.sh + ky) - i32(p.ph);
-      let ix = i32(ox * p.sw + kx) - i32(p.pw);
-      if (iy < 0 || iy >= i32(p.h) || ix < 0 || ix >= i32(p.w)) {
-        continue;
-      }
-      let output_index = ((sample_index * p.f + filter_index) * p.oh + oy) * p.ow + ox;
-      let input_index = ((sample_index * p.c + channel) * p.h + u32(iy)) * p.w + u32(ix);
-      acc += grad_output[output_index] * input[input_index];
-    }
-  }
-  partial[thread] = acc;
-  reduce_partial(thread);
-  if (thread == 0u && valid) {
-    grad_weights[weight_index] = partial[0];
-  }
-
-  // db = sum of grad_output over (sample, output pixel), once per filter.
-  if (valid && channel == 0u && ky == 0u && kx == 0u) {
-    let positions = p.oh * p.ow;
-    var bias_acc = 0.0;
-    for (var i = thread; i < p.b * positions; i += THREADS) {
-      let output_index = ((i / positions) * p.f + filter_index) * positions + (i % positions);
-      bias_acc += grad_output[output_index];
-    }
-    workgroupBarrier();
-    partial[thread] = bias_acc;
-    reduce_partial(thread);
-    if (thread == 0u) {
-      grad_bias[filter_index] = partial[0];
-    }
+  if (thread == 0u) {
+    grad_bias[filter_index] = thread_sums[0];
   }
 }
 )";

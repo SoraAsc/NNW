@@ -105,6 +105,7 @@ struct Launch {
   std::vector<int> buffers;
   uint32_t groups_x;
   uint32_t groups_y;
+  uint32_t groups_z = 1;
 };
 
 // Result slot filled by a WebGPU completion callback.
@@ -228,7 +229,8 @@ public:
 
       wgpuComputePassEncoderSetPipeline(pass, pipeline);
       wgpuComputePassEncoderSetBindGroup(pass, 0, bind_group, 0, nullptr);
-      wgpuComputePassEncoderDispatchWorkgroups(pass, launch.groups_x, launch.groups_y, 1);
+      wgpuComputePassEncoderDispatchWorkgroups(pass, launch.groups_x, launch.groups_y,
+                                               launch.groups_z);
     }
     wgpuComputePassEncoderEnd(pass);
     wgpuComputePassEncoderRelease(pass);
@@ -462,7 +464,14 @@ private:
     wgsl.code = {code.data(), code.size()};
     WGPUShaderModuleDescriptor module_descriptor = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     module_descriptor.nextInChain = &wgsl.chain;
+#ifdef __EMSCRIPTEN__
     WGPUShaderModule module = wgpuDeviceCreateShaderModule(device_, &module_descriptor);
+#else
+    // Every loop in gpu_kernels.h has a fixed bound, so skip the iteration counter wgpu adds to
+    // each loop: it stops the driver from unrolling the inner products. Bounds checks stay on.
+    WGPUShaderModule module = wgpuDeviceCreateShaderModuleTrusted(
+        device_, &module_descriptor, WGPUShaderRuntimeChecks_BoundsChecks);
+#endif
 
     WGPUComputePipelineDescriptor descriptor = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
     descriptor.compute.module = module;
@@ -592,7 +601,8 @@ DeviceArray placeholder_array() {
 
 // Runs one kernel over `arrays`, which are bound in order after the uniform block.
 bool launch(const char *name, const char *source, const KernelParams &params,
-            const std::vector<const DeviceArray *> &arrays, uint32_t groups_x, uint32_t groups_y) {
+            const std::vector<const DeviceArray *> &arrays, uint32_t groups_x, uint32_t groups_y,
+            uint32_t groups_z = 1) {
   std::vector<WGPUBuffer> buffers;
   std::vector<size_t> byte_sizes;
   std::vector<int> indices;
@@ -603,8 +613,8 @@ bool launch(const char *name, const char *source, const KernelParams &params,
     buffers.push_back(array->impl_->buffer);
     byte_sizes.push_back(array->impl_->count * sizeof(float));
   }
-  return Device::get().dispatch({{name, source, params, indices, groups_x, groups_y}}, buffers,
-                                byte_sizes);
+  return Device::get().dispatch({{name, source, params, indices, groups_x, groups_y, groups_z}},
+                                buffers, byte_sizes);
 }
 
 } // namespace
@@ -747,9 +757,34 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
       shape.filters * shape.channels * shape.kernel_height * shape.kernel_width;
   grad_weights = make_array(weight_count);
   grad_bias = make_array(shape.filters);
-  const Grid grid = grid_for(weight_count, 1);
-  return launch("conv_backward_weights", kConvBackwardWeights, p,
-                {&grad_output, &input, &grad_weights, &grad_bias}, grid.x, grid.y);
+
+  // Slices keep the GPU busy when there are few weights and bound the work of one workgroup, but
+  // each one needs its own copy of the weights; very large layers get fewer, longer slices.
+  constexpr size_t kTilesPerSlice = 16;
+  constexpr size_t kMaxPartialCount = size_t(16) << 20; // floats, 64 MiB
+  const size_t depth = shape.channels * shape.kernel_height * shape.kernel_width;
+  const size_t tiles = tiles_for(shape.batch * shape.output_height * shape.output_width);
+  const size_t max_slices = std::max<size_t>(
+      1, std::min<size_t>(kMaxWorkgroupsPerDimension, kMaxPartialCount / weight_count));
+  const size_t slices = std::min(max_slices, (tiles + kTilesPerSlice - 1) / kTilesPerSlice);
+
+  KernelParams weight_params = p;
+  weight_params.m = static_cast<uint32_t>(slices);
+  weight_params.k = static_cast<uint32_t>((tiles + slices - 1) / slices);
+  DeviceArray partial = make_array(slices * weight_count);
+  if (!launch("conv_backward_weights", kConvBackwardWeights, weight_params,
+              {&grad_output, &input, &partial}, tiles_for(depth), tiles_for(shape.filters),
+              static_cast<uint32_t>(slices)))
+    return false;
+
+  const Grid grid = grid_for((weight_count + 63) / 64, 64);
+  KernelParams sum_params;
+  sum_params.m = static_cast<uint32_t>(slices);
+  sum_params.n = static_cast<uint32_t>(weight_count);
+  sum_params.row_stride = grid.row_width;
+  return launch("sum_slices", kSumSlices, sum_params, {&partial, &grad_weights}, grid.x, grid.y) &&
+         launch("conv_backward_bias", kConvBackwardBias, p, {&grad_output, &grad_bias},
+                static_cast<uint32_t>(shape.filters), 1);
 }
 
 // ---- Single operations on host memory

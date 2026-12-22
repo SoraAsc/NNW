@@ -1,6 +1,7 @@
 #include "nn/tensor.h"
 #include "nn/tensor_view.h"
 #include "nn/backend/tensor_backend.h"
+#include <algorithm>
 #include <stdexcept>
 #include <cmath>
 #include <limits>
@@ -72,7 +73,7 @@ void Tensor::set_row(size_t row, const Tensor& src) {
 }
 
 // Allows exactly one -1 (as size_t max) to mean "infer this dimension".
-Tensor Tensor::reshape(const std::vector<size_t>& new_shape) const
+static std::vector<size_t> resolve_shape(const std::vector<size_t>& new_shape, size_t numel)
 {
   constexpr size_t INFER = static_cast<size_t>(-1);
  
@@ -92,17 +93,31 @@ Tensor Tensor::reshape(const std::vector<size_t>& new_shape) const
   std::vector<size_t> resolved = new_shape;
   if (infer_idx != new_shape.size())
   {
-    if (numel() % known_prod != 0)
+    if (numel % known_prod != 0)
       throw std::invalid_argument("reshape: total elements not divisible for inferred dimension");
-    resolved[infer_idx] = numel() / known_prod;
+    resolved[infer_idx] = numel / known_prod;
   }
  
   // Validate total matches
   size_t total = 1;
   for (size_t d : resolved) total *= d;
-  if (total != numel()) throw std::invalid_argument("reshape: new shape has different numel");
+  if (total != numel) throw std::invalid_argument("reshape: new shape has different numel");
  
-  return Tensor(m_data, resolved);
+  return resolved;
+}
+
+Tensor Tensor::reshape(const std::vector<size_t>& new_shape) const &
+{
+  return Tensor(m_data, resolve_shape(new_shape, numel()));
+}
+
+Tensor Tensor::reshape(const std::vector<size_t>& new_shape) &&
+{
+  Tensor result;
+  result.m_shape = resolve_shape(new_shape, numel());
+  result.m_data = std::move(m_data);
+  m_shape.clear();
+  return result;
 }
 
 size_t Tensor::compute_numel() const {

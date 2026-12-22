@@ -170,6 +170,14 @@ mergeInto(LibraryManager.library, {
   rl_ppo_get_training__deps: ['$NNState'],
   rl_ppo_get_training: function (agent) { return NNState.module._rl_ppo_get_training(agent); },
 
+  rl_ppo_set_learning_rate__sig: 'vif',
+  rl_ppo_set_learning_rate__deps: ['$NNState'],
+  rl_ppo_set_learning_rate: function (agent, lr) { NNState.module._rl_ppo_set_learning_rate(agent, lr); },
+
+  rl_ppo_get_learning_rate__sig: 'fi',
+  rl_ppo_get_learning_rate__deps: ['$NNState'],
+  rl_ppo_get_learning_rate: function (agent) { return NNState.module._rl_ppo_get_learning_rate(agent); },
+
   rl_ppo_get_state_dim__sig: 'ii',
   rl_ppo_get_state_dim__deps: ['$NNState'],
   rl_ppo_get_state_dim: function (agent) { return NNState.module._rl_ppo_get_state_dim(agent); },

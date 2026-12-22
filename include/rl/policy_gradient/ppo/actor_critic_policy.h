@@ -33,7 +33,7 @@ public:
   ~ActorCriticPolicy() = default;
 
   [[nodiscard]] StepOutput act(const Tensor& states, bool deterministic = false) const;
-  [[nodiscard]] EvaluationOutput evaluate(const Tensor& states, const Tensor& actions) const;
+  [[nodiscard]] EvaluationOutput evaluate(Tensor states, const Tensor& actions) const;
   [[nodiscard]] Tensor actor_backward(
       const Tensor& actor_output,
       const Tensor& actions,
@@ -58,5 +58,5 @@ private:
   size_t actor_output_size;
   std::vector<size_t> input_shape;
 
-  Tensor model_input(const Tensor& states) const;
+  Tensor model_input(Tensor states) const;
 };

@@ -30,11 +30,11 @@ ActorCriticPolicy::ActorCriticPolicy(
   (void)distribution->action_dim(actor_output_size);
 }
 
-Tensor ActorCriticPolicy::model_input(const Tensor& states) const {
+Tensor ActorCriticPolicy::model_input(Tensor states) const {
   if (input_shape.size() < 2) return states;
   std::vector<size_t> shape{states.shape()[0]};
   shape.insert(shape.end(), input_shape.begin(), input_shape.end());
-  return states.reshape(shape);
+  return std::move(states).reshape(shape);
 }
 
 StepOutput ActorCriticPolicy::act(const Tensor& states, bool deterministic) const {
@@ -53,9 +53,9 @@ StepOutput ActorCriticPolicy::act(const Tensor& states, bool deterministic) cons
       flatten_values(critic_output, batch, "act")};
 }
 
-EvaluationOutput ActorCriticPolicy::evaluate(const Tensor& states, const Tensor& actions) const {
+EvaluationOutput ActorCriticPolicy::evaluate(Tensor states, const Tensor& actions) const {
   size_t batch = states.shape()[0];
-  const Tensor input = model_input(states);
+  const Tensor input = model_input(std::move(states));
   Tensor actor_output, critic_output;
   if (!Model::forward_pair(actor_net, critic_net, input, actor_output, critic_output)) {
     actor_output = actor_net.forward(input);
