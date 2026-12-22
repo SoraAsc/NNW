@@ -5,6 +5,7 @@
 #include "rl/policy_gradient/ppo/action_distribution.h"
 #include "rl/policy_gradient/ppo/actor_critic_policy.h"
 #include "rl/policy_gradient/ppo/ppo_agent.h"
+#include "rl/policy_gradient/ppo/rollout_buffer.h"
 #include "test_helpers.h"
 
 #include <memory>
@@ -53,5 +54,18 @@ int main() {
   failures += callbacks != 4;
   failures += last_step != callbacks;
   failures += !valid_state;
+
+  // An episode ending on the last rollout step must not bootstrap from the next episode.
+  const auto last_step_return = [](float terminal, float next_terminal) {
+    const auto scalar = [](float v) { return Tensor(std::vector<float>{v}, {1}); };
+    RolloutBuffer buffer(1, 1, {1}, {1});
+    Tensor row(std::vector<float>{0.0f}, {1, 1});
+    buffer.insert(row, row, scalar(0.0f), scalar(-12.0f), scalar(terminal), scalar(0.0f));
+    buffer.compute_returns_and_advantages(scalar(100.0f), scalar(next_terminal), 0.99f, 0.95f);
+    return buffer.get_shuffled_minibatches(1)[0].returns.data()[0];
+  };
+  failures += std::fabs(last_step_return(0.0f, 0.0f) - 87.0f) > 1e-3f;
+  failures += std::fabs(last_step_return(1.0f, 0.0f) + 12.0f) > 1e-3f;
+  failures += std::fabs(last_step_return(0.0f, 1.0f) + 12.0f) > 1e-3f;
   return finish_tests(failures);
 }

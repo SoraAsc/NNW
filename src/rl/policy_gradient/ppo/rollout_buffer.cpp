@@ -110,7 +110,10 @@ void RolloutBuffer::compute_returns_and_advantages(
     {
       bool is_last = (t == static_cast<int>(current_step) - 1);
 
-      float non_terminal = is_last ? 1.0f - next_done[e] : 1.0f - done[e];
+      // A terminal stored at the final step must also stop the bootstrap: next_value then
+      // belongs to the episode that started after the reset.
+      float non_terminal = 1.0f - done[e];
+      if (is_last) non_terminal *= 1.0f - next_done[e];
       float delta = r[e] + gamma * non_terminal * last_val[e] - V[e];
 
       float adv = delta + gamma * gae_lambda * non_terminal * last_adv[e];
