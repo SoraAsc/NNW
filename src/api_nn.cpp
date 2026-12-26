@@ -543,11 +543,8 @@ float nn_train_fit(NN_Trainer *trainer, const float *x, size_t n_samples, size_t
   try {
     if (x_dim != trainer->model->input_dim || y_dim != trainer->model->output_dim)
       throw std::invalid_argument("Training dimensions do not match model");
-    Tensor inputs(batch_shape(*trainer->model, n_samples));
-    Tensor targets({n_samples, y_dim});
-    std::memcpy(inputs.data(), x, sizeof(float) * n_samples * x_dim);
-    std::memcpy(targets.data(), y, sizeof(float) * n_samples * y_dim);
-    return trainer->impl->train_epochs(inputs, targets);
+    return trainer->impl->train_epochs(x, batch_shape(*trainer->model, n_samples), y,
+                                       {n_samples, y_dim});
   } catch (const std::exception &e) {
     set_error(e.what());
     return 0.0f;

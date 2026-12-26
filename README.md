@@ -66,7 +66,10 @@ calls on the CPU; it exists for tests.
 When every layer of a model is `Dense`, `Conv2D` or `Flatten` with an elementwise activation, the
 whole network runs on the device: the input is uploaded once, activations stay on the GPU between
 layers and between forward and backward, and only the final output and the parameter gradients
-come back. Models with other layers (pooling, softmax) or small batches use the CPU kernels.
+come back. `fit` goes further: the loss and the optimizer (SGD or AdamW) also run on the GPU, so
+during training only the loss comes back, and the parameters return to the host when `fit` ends or
+before each update callback. Models with other layers (pooling, softmax) or small batches use the
+CPU kernels.
 
 In the browser the same kernels run through Emscripten's `emdawnwebgpu` port (`just wasm-gpu`,
 `-DNNW_ENABLE_WEBGPU=ON` with `emcmake`). That build needs WebGPU and JSPI, so the module can wait

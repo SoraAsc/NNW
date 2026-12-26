@@ -111,8 +111,8 @@ nnw::backend::gpu::DeviceArray DenseLayer::forward_gpu(const nnw::backend::gpu::
   if (!to_gpu_activation(activation_type, act) || features != input_features() ||
       in.size() != batch * features)
     return {};
-  DeviceArray w = gpu_parameters.weights(weights);
-  DeviceArray b = gpu_parameters.biases(biases);
+  DeviceArray w = gpu_weights.current(weights);
+  DeviceArray b = gpu_biases.current(biases);
   const size_t I = input_features(), O = output_features();
   // out[b,o] = act(sum_k x[b,k] * W[o,k] + bias[o])
   DeviceArray out = gemm(in, w, &b, batch, O, I, I, 1, 1, I, act);
@@ -137,8 +137,9 @@ nnw::backend::gpu::DeviceArray DenseLayer::backward_gpu(const nnw::backend::gpu:
   DeviceArray dw = gemm(g, dev_in, nullptr, O, I, batch, 1, O, I, 1, Act::Linear);
   DeviceArray db = column_sums(g, batch, O);
   if (!dw.valid() || !db.valid()) return {};
-  schedule_download(dw, grad_weights.data(), O * I);
-  schedule_download(db, grad_biases.data(), O);
+  gpu_weights.gradient = dw;
+  gpu_biases.gradient = db;
+  gpu_weights.gradient_stale = gpu_biases.gradient_stale = true;
   if (!need_input_grad) return dev_in;  // placeholder: caller ignores it
   // dX[b,k] = sum_o g[b,o] * W[o,k]
   return gemm(g, dev_weights, nullptr, batch, I, O, O, 1, I, 1, Act::Linear);

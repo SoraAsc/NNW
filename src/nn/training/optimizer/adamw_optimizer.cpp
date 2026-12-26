@@ -24,7 +24,68 @@ void AdamW::zero_grad() {
   m_model.clear_state();
 }
 
+void AdamW::moments_to_host() {
+  namespace gpu = nnw::backend::gpu;
+  bool stale = false;
+  for (auto& [parameter, moments] : m_moments) {
+    if (!moments.on_device) continue;
+    stale = true;
+    gpu::schedule_download(moments.device_m, moments.m.data(), moments.m.numel());
+    gpu::schedule_download(moments.device_v, moments.v.data(), moments.v.numel());
+  }
+  if (!stale) return;
+  if (!gpu::flush_downloads()) throw std::runtime_error("AdamW: GPU readback failed");
+  for (auto& [parameter, moments] : m_moments) moments.on_device = false;
+}
+
+void AdamW::finish_on_device() {
+#ifdef __EMSCRIPTEN__
+  // A later step may run in a call that cannot wait for the GPU, so do not leave anything there.
+  moments_to_host();
+#endif
+}
+
+void AdamW::step_on_device() {
+  namespace gpu = nnw::backend::gpu;
+  std::vector<GpuParameter*> parameters;
+  std::vector<AdamWMoments*> states;
+  std::vector<gpu::TrainedArray> arrays;
+  for (const auto& layer : m_model.layers()) {
+    const auto host = layer->get_parameters();
+    const auto device = layer->gpu_parameters();
+    for (size_t i = 0; i < device.size(); ++i) {
+      ensure_moments(host[i].first);
+      AdamWMoments& moments = m_moments.at(host[i].first);
+      if (!moments.on_device) {
+        moments.device_m = gpu::upload(moments.m.data(), moments.m.numel());
+        moments.device_v = gpu::upload(moments.v.data(), moments.v.numel());
+      }
+      parameters.push_back(device[i]);
+      states.push_back(&moments);
+      arrays.push_back(
+          {device[i]->value, device[i]->gradient, moments.device_m, moments.device_v});
+    }
+  }
+  m_t += 1;
+  const gpu::AdamWSettings settings{m_learning_rate,
+                                    m_beta1,
+                                    m_beta2,
+                                    static_cast<float>(1.0f - std::pow(m_beta1, (double)m_t)),
+                                    static_cast<float>(1.0f - std::pow(m_beta2, (double)m_t)),
+                                    m_eps,
+                                    m_weight_decay};
+  if (!gpu::adamw_step(arrays, settings)) throw std::runtime_error("AdamW: GPU step failed");
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    parameters[i]->value = arrays[i].value;
+    parameters[i]->value_stale = true;
+    states[i]->device_m = arrays[i].first_moment;
+    states[i]->device_v = arrays[i].second_moment;
+    states[i]->on_device = true;
+  }
+}
+
 void AdamW::step() {
+  moments_to_host();
   m_t += 1;
   const float one_minus_beta1 = 1.0f - m_beta1;
   const float one_minus_beta2 = 1.0f - m_beta2;

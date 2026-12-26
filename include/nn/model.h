@@ -29,6 +29,15 @@ public:
   // when they cannot; the caller then runs each model's forward() on the CPU.
   static bool forward_pair(Model& first, Model& second, const Tensor& input, Tensor& first_output,
                            Tensor& second_output);
+  // Training on the GPU (see Trainer). train_forward runs the model and leaves the output there; it
+  // returns an empty array when the GPU cannot run it. train_backward takes the gradient of that
+  // output and leaves the parameter gradients on the GPU for the optimizer.
+  nnw::backend::gpu::DeviceArray train_forward(const float* input, size_t batch,
+                                               const std::vector<size_t>& sample_shape);
+  void train_backward(const nnw::backend::gpu::DeviceArray& grad_output);
+  // Copies parameters and gradients that only exist on the GPU to the host, together with any
+  // download already scheduled.
+  void sync_from_device();
   ModelInfo inspect() const;
   ModelState inspect_state();
 private:
@@ -42,6 +51,8 @@ private:
   // Runs the layers on `x` (already on the device); fills `shape` with the output sample shape.
   bool forward_device(nnw::backend::gpu::DeviceArray& x, size_t batch,
                       const std::vector<size_t>& sample_shape, std::vector<size_t>& shape);
+  nnw::backend::gpu::DeviceArray backward_device(nnw::backend::gpu::DeviceArray grad,
+                                                 bool need_input_grad);
   Tensor backward_gpu(const Tensor& grad_output, bool need_input_grad);
   bool m_last_forward_gpu = false;
   size_t m_gpu_batch = 0;

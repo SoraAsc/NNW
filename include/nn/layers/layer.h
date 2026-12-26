@@ -1,5 +1,6 @@
 #pragma once
 #include "nn/backend/gpu_backend.h"
+#include "nn/layers/gpu_weight_cache.h"
 #include "nn/tensor.h"
 #include <string>
 #include <stdexcept>
@@ -33,6 +34,9 @@ public:
                                                       size_t /*batch*/, bool /*need_input_grad*/) {
     return {};
   }
+  // The parameters on the GPU, in the order of get_parameters(). backward_gpu leaves the gradients
+  // here; Model::sync_from_device() copies what changed to the host tensors.
+  virtual std::vector<GpuParameter*> gpu_parameters() { return {}; }
   // Copy device-side caches back so input_view()/output_view()/detailed_info() are accurate.
   virtual void materialize_host_caches() {}
   virtual void update(float learning_rate) = 0;

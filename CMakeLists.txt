@@ -189,6 +189,8 @@ option(NNW_ENABLE_SIMD "Enable SIMD kernels when supported" ON)
       target_include_directories(nn_${TEST_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
       add_test(NAME nn_${TEST_NAME} COMMAND nn_${TEST_NAME})
     endforeach()
+    # Small networks normally stay on the CPU; this test needs them on the GPU, when there is one.
+    set_tests_properties(nn_gpu_training_tests PROPERTIES ENVIRONMENT NNW_GPU=force)
   endif()
 
   option(BUILD_BENCHMARKS "Build NNW benchmarks" OFF)

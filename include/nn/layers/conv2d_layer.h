@@ -23,6 +23,7 @@ public:
                                              const std::vector<size_t> &sample_shape) override;
   nnw::backend::gpu::DeviceArray backward_gpu(const nnw::backend::gpu::DeviceArray &grad,
                                               size_t batch, bool need_input_grad) override;
+  std::vector<GpuParameter *> gpu_parameters() override { return {&gpu_weights, &gpu_biases}; }
   void materialize_host_caches() override;
   void update(float learning_rate) override;
   void zero_grad() override;
@@ -57,5 +58,5 @@ private:
   nnw::backend::gpu::DeviceArray dev_in, dev_out, dev_weights;
   nnw::backend::gpu::Conv2DShape dev_shape{};
   bool host_stale = false;
-  GpuParameterCache gpu_parameters;
+  GpuParameter gpu_weights, gpu_biases;
 };

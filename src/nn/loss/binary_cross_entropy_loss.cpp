@@ -5,7 +5,6 @@
 #include <stdexcept>
 
 namespace {
-constexpr float EPS = 1e-7f;
 void validate(const Tensor& predicted, const Tensor& target) {
   if (predicted.shape() != target.shape())
     throw std::invalid_argument("Predicted and target tensors must have the same shape for binary cross-entropy");
@@ -17,13 +16,13 @@ void validate(const Tensor& predicted, const Tensor& target) {
 float BinaryCrossEntropyLoss::forward(const Tensor& predicted, const Tensor& target) {
   validate(predicted, target);
   return nnw::backend::cpu::binary_cross_entropy(
-      predicted.data(), target.data(), predicted.numel(), EPS);
+      predicted.data(), target.data(), predicted.numel(), EPSILON);
 }
 
 Tensor BinaryCrossEntropyLoss::backward(const Tensor& predicted, const Tensor& target) {
   validate(predicted, target);
   Tensor gradient(predicted.shape());
   nnw::backend::cpu::binary_cross_entropy_backward(
-      predicted.data(), target.data(), gradient.data(), predicted.numel(), EPS);
+      predicted.data(), target.data(), gradient.data(), predicted.numel(), EPSILON);
   return gradient;
 }

@@ -110,8 +110,8 @@ nnw::backend::gpu::DeviceArray Conv2DLayer::forward_gpu(const nnw::backend::gpu:
                 convolution_options.padding_width};
   if (in.size() != batch * sample_shape[0] * sample_shape[1] * sample_shape[2])
     return {};
-  DeviceArray w = gpu_parameters.weights(weights);
-  DeviceArray b = gpu_parameters.biases(biases);
+  DeviceArray w = gpu_weights.current(weights);
+  DeviceArray b = gpu_biases.current(biases);
   DeviceArray out = conv2d_forward(in, w, b, s, act);
   if (!out.valid())
     return {};
@@ -138,8 +138,9 @@ nnw::backend::gpu::DeviceArray Conv2DLayer::backward_gpu(const nnw::backend::gpu
   DeviceArray gin, gw, gb;
   if (!conv2d_backward(dev_in, dev_weights, g, s, need_input_grad ? &gin : nullptr, gw, gb))
     return {};
-  schedule_download(gw, grad_weights.data(), grad_weights.numel());
-  schedule_download(gb, grad_biases.data(), grad_biases.numel());
+  gpu_weights.gradient = gw;
+  gpu_biases.gradient = gb;
+  gpu_weights.gradient_stale = gpu_biases.gradient_stale = true;
   return need_input_grad ? gin : dev_in;  // without input gradients the result is ignored
 }
 

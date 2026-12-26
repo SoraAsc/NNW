@@ -34,6 +34,9 @@ struct Params {
   // Activation code (see activate) and whether the GEMM adds a bias.
   act: u32, has_bias: u32,
   spare0: u32, spare1: u32,
+  // Training kernels.
+  learning_rate: f32, beta1: f32, beta2: f32, epsilon: f32,
+  weight_decay: f32, inverse_bias1: f32, inverse_bias2: f32, spare2: f32,
 }
 @group(0) @binding(0) var<uniform> p: Params;
 
@@ -591,6 +594,92 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid:
   if (thread == 0u) {
     grad_bias[filter_index] = thread_sums[0];
   }
+}
+)";
+
+// Gradient of a mean loss with respect to the predictions, and the loss itself as one partial sum
+// per workgroup (of up to 4096 values), which the CPU adds up. p.act selects the loss:
+// 0 = mean squared error, 1 = binary cross-entropy.
+inline constexpr const char *kLoss = R"(
+@group(0) @binding(1) var<storage, read> predicted: array<f32>;
+@group(0) @binding(2) var<storage, read> expected: array<f32>;
+@group(0) @binding(3) var<storage, read_write> gradient: array<f32>;
+@group(0) @binding(4) var<storage, read_write> partial_sums: array<f32>;
+
+const THREADS: u32 = 64u;
+const VALUES_PER_THREAD: u32 = 64u;
+var<workgroup> thread_sums: array<f32, 64>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let thread = lid.x;
+  let first = (wg.x * THREADS + thread) * VALUES_PER_THREAD;
+  let scale = 1.0 / f32(p.n);
+  var acc = 0.0;
+  for (var i = first; i < min(first + VALUES_PER_THREAD, p.n); i++) {
+    let y = expected[i];
+    if (p.act == 0u) {
+      let difference = predicted[i] - y;
+      acc += difference * difference;
+      gradient[i] = 2.0 * difference * scale;
+    } else {
+      let x = clamp(predicted[i], p.epsilon, 1.0 - p.epsilon);
+      acc += -y * log(x) - (1.0 - y) * log(1.0 - x);
+      gradient[i] = (x - y) / (x * (1.0 - x)) * scale;
+    }
+  }
+  thread_sums[thread] = acc;
+  workgroupBarrier();
+  for (var offset = THREADS / 2u; offset > 0u; offset = offset >> 1u) {
+    if (thread < offset) {
+      thread_sums[thread] += thread_sums[thread + offset];
+    }
+    workgroupBarrier();
+  }
+  if (thread == 0u) {
+    partial_sums[wg.x] = thread_sums[0];
+  }
+}
+)";
+
+// new_value = value - learning_rate * gradient
+inline constexpr const char *kSgd = R"(
+@group(0) @binding(1) var<storage, read> value: array<f32>;
+@group(0) @binding(2) var<storage, read> gradient: array<f32>;
+@group(0) @binding(3) var<storage, read_write> new_value: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.y * p.row_stride + gid.x;
+  if (i < p.n) {
+    new_value[i] = value[i] - p.learning_rate * gradient[i];
+  }
+}
+)";
+
+// One AdamW step; the same arithmetic as adamw_update in optimizer_backend.cpp.
+inline constexpr const char *kAdamW = R"(
+@group(0) @binding(1) var<storage, read> value: array<f32>;
+@group(0) @binding(2) var<storage, read> gradient: array<f32>;
+@group(0) @binding(3) var<storage, read> first_moment: array<f32>;
+@group(0) @binding(4) var<storage, read> second_moment: array<f32>;
+@group(0) @binding(5) var<storage, read_write> new_value: array<f32>;
+@group(0) @binding(6) var<storage, read_write> new_first_moment: array<f32>;
+@group(0) @binding(7) var<storage, read_write> new_second_moment: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.y * p.row_stride + gid.x;
+  if (i >= p.n) {
+    return;
+  }
+  let g = gradient[i];
+  let m = p.beta1 * first_moment[i] + (1.0 - p.beta1) * g;
+  let v = p.beta2 * second_moment[i] + (1.0 - p.beta2) * g * g;
+  let step = m * p.inverse_bias1 / (sqrt(v * p.inverse_bias2) + p.epsilon);
+  new_first_moment[i] = m;
+  new_second_moment[i] = v;
+  new_value[i] = value[i] - p.learning_rate * (step + p.weight_decay * value[i]);
 }
 )";
 

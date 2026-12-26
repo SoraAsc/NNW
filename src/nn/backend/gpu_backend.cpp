@@ -36,6 +36,11 @@ bool conv2d_backward(const DeviceArray &, const DeviceArray &, const DeviceArray
   return false;
 }
 
+LossResult loss(const DeviceArray &, const DeviceArray &, std::size_t, LossKind, float) {
+  return {};
+}
+bool sgd_step(std::vector<TrainedArray> &, float) { return false; }
+bool adamw_step(std::vector<TrainedArray> &, const AdamWSettings &) { return false; }
 bool matmul(const float *, const float *, float *, std::size_t, std::size_t, std::size_t) {
   return false;
 }
@@ -92,8 +97,10 @@ struct KernelParams {
   uint32_t sam = 0, sak = 0, sbk = 0, sbn = 0;
   uint32_t act = 0, has_bias = 0;
   uint32_t spare0 = 0, spare1 = 0;
+  float learning_rate = 0, beta1 = 0, beta2 = 0, epsilon = 0;
+  float weight_decay = 0, inverse_bias1 = 0, inverse_bias2 = 0, spare2 = 0;
 };
-static_assert(sizeof(KernelParams) == 28 * sizeof(uint32_t), "KernelParams must match the shader");
+static_assert(sizeof(KernelParams) == 36 * sizeof(uint32_t), "KernelParams must match the shader");
 static_assert(sizeof(KernelParams) % 16 == 0, "uniform blocks are 16-byte aligned");
 
 // One kernel dispatch. `buffers` indexes into the buffer list passed to Device::dispatch and
@@ -788,6 +795,75 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
   return launch("sum_slices", kSumSlices, sum_params, {&partial, &grad_weights}, grid.x, grid.y) &&
          launch("conv_backward_bias", kConvBackwardBias, p, {&grad_output, &grad_bias},
                 static_cast<uint32_t>(shape.filters), 1);
+}
+
+// ---- Training on GPU buffers
+// ---------------------------------------------------------------------
+
+LossResult loss(const DeviceArray &predicted, const DeviceArray &expected, std::size_t count,
+                LossKind kind, float epsilon) {
+  constexpr size_t kValuesPerWorkgroup = 4096; // as in kLoss
+  const size_t workgroups = (count + kValuesPerWorkgroup - 1) / kValuesPerWorkgroup;
+  if (!usable() || count == 0 || workgroups > kMaxWorkgroupsPerDimension)
+    return {};
+  KernelParams p;
+  p.n = static_cast<uint32_t>(count);
+  p.act = static_cast<uint32_t>(kind);
+  p.epsilon = epsilon;
+  LossResult result{make_array(count), make_array(workgroups)};
+  if (!launch("loss", kLoss, p, {&predicted, &expected, &result.gradient, &result.partial_sums},
+              static_cast<uint32_t>(workgroups), 1))
+    return {};
+  return result;
+}
+
+bool sgd_step(std::vector<TrainedArray> &parameters, float learning_rate) {
+  if (!usable())
+    return false;
+  for (TrainedArray &parameter : parameters) {
+    const size_t count = parameter.value.size();
+    const Grid grid = grid_for((count + 63) / 64, 64);
+    KernelParams p;
+    p.n = static_cast<uint32_t>(count);
+    p.row_stride = grid.row_width;
+    p.learning_rate = learning_rate;
+    DeviceArray value = make_array(count);
+    if (!launch("sgd", kSgd, p, {&parameter.value, &parameter.gradient, &value}, grid.x, grid.y))
+      return false;
+    parameter.value = value;
+  }
+  return true;
+}
+
+bool adamw_step(std::vector<TrainedArray> &parameters, const AdamWSettings &settings) {
+  if (!usable())
+    return false;
+  for (TrainedArray &parameter : parameters) {
+    const size_t count = parameter.value.size();
+    const Grid grid = grid_for((count + 63) / 64, 64);
+    KernelParams p;
+    p.n = static_cast<uint32_t>(count);
+    p.row_stride = grid.row_width;
+    p.learning_rate = settings.learning_rate;
+    p.beta1 = settings.beta1;
+    p.beta2 = settings.beta2;
+    p.epsilon = settings.epsilon;
+    p.weight_decay = settings.weight_decay;
+    p.inverse_bias1 = 1.0f / settings.bias_correction1;
+    p.inverse_bias2 = 1.0f / settings.bias_correction2;
+    DeviceArray value = make_array(count);
+    DeviceArray first = make_array(count);
+    DeviceArray second = make_array(count);
+    if (!launch("adamw", kAdamW, p,
+                {&parameter.value, &parameter.gradient, &parameter.first_moment,
+                 &parameter.second_moment, &value, &first, &second},
+                grid.x, grid.y))
+      return false;
+    parameter.value = value;
+    parameter.first_moment = first;
+    parameter.second_moment = second;
+  }
+  return true;
 }
 
 // ---- Single operations on host memory

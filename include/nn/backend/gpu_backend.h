@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Optional GPU acceleration through WebGPU (wgpu-native on desktop, the browser's WebGPU in
 // WebAssembly). It exists only in builds configured with NNW_ENABLE_WEBGPU; otherwise every
@@ -91,6 +92,32 @@ DeviceArray conv2d_forward(const DeviceArray &input, const DeviceArray &weights,
 bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
                      const DeviceArray &grad_output, const Conv2DShape &shape,
                      DeviceArray *grad_input, DeviceArray &grad_weights, DeviceArray &grad_bias);
+
+// ---- Training on GPU buffers --------------------------------------------------------------------
+
+enum class LossKind : int { MeanSquaredError = 0, BinaryCrossEntropy = 1 };
+
+struct LossResult {
+  DeviceArray gradient;     // with respect to the predictions
+  DeviceArray partial_sums; // the loss is their sum divided by the number of predictions
+};
+
+// `epsilon` keeps the probabilities of the cross-entropy away from 0 and 1.
+LossResult loss(const DeviceArray &predicted, const DeviceArray &expected, std::size_t count,
+                LossKind kind, float epsilon);
+
+// A parameter with its gradient and, for AdamW, its moments. An optimizer step replaces the arrays
+// it changes with new ones.
+struct TrainedArray {
+  DeviceArray value, gradient, first_moment, second_moment;
+};
+
+struct AdamWSettings {
+  float learning_rate, beta1, beta2, bias_correction1, bias_correction2, epsilon, weight_decay;
+};
+
+bool sgd_step(std::vector<TrainedArray> &parameters, float learning_rate);
+bool adamw_step(std::vector<TrainedArray> &parameters, const AdamWSettings &settings);
 
 // ---- Single operations on host memory -----------------------------------------------------------
 //
