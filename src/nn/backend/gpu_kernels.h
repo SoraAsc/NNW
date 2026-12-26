@@ -71,6 +71,50 @@ fn tile_dot(acc: f32, ly: u32, lx: u32) -> f32 {
   }
   return sum;
 }
+
+// ---- 32x32 blocks for the convolutions ----
+// Reading workgroup memory, not arithmetic, limits the 16x16 tiles: each multiply-add needs two
+// loads. Here a workgroup of 8x8 threads computes 32x32 results and every thread owns a 4x4 piece
+// of them, so the two vec4 it loads per reduction step feed 16 multiply-adds.
+//
+// block_a[k * 8 + i] holds rows 4i..4i+3 of the left operand at reduction index k, and
+// block_b[k * 8 + j] holds columns 4j..4j+3 of the right operand.
+
+const BLOCK_DEPTH: u32 = 32u;
+var<workgroup> block_a: array<vec4<f32>, 256>;
+var<workgroup> block_b: array<vec4<f32>, 256>;
+
+// The four rows of the 4x4 piece owned by this thread.
+var<private> acc0: vec4<f32>;
+var<private> acc1: vec4<f32>;
+var<private> acc2: vec4<f32>;
+var<private> acc3: vec4<f32>;
+
+// Row and column offsets of a 4x4 piece.
+const LANES = vec4<u32>(0u, 1u, 2u, 3u);
+
+// Coordinate given to rows and columns past the end, so every bounds check reads them as zero.
+const OUTSIDE = vec4<i32>(-1000000);
+
+// Adds the staged block to the piece of this thread: acc += rows of A * columns of B.
+fn accumulate_block(lid: vec3<u32>) {
+  var row0 = acc0;
+  var row1 = acc1;
+  var row2 = acc2;
+  var row3 = acc3;
+  for (var k = 0u; k < BLOCK_DEPTH; k++) {
+    let a = block_a[k * 8u + lid.y];
+    let b = block_b[k * 8u + lid.x];
+    row0 = fma(vec4<f32>(a.x), b, row0);
+    row1 = fma(vec4<f32>(a.y), b, row1);
+    row2 = fma(vec4<f32>(a.z), b, row2);
+    row3 = fma(vec4<f32>(a.w), b, row3);
+  }
+  acc0 = row0;
+  acc1 = row1;
+  acc2 = row2;
+  acc3 = row3;
+}
 )";
 
 // C[m, n] = activation(A * B + bias), with arbitrary strides for A and B.
@@ -155,59 +199,103 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 )";
 
 // Convolution forward as an implicit GEMM: rows are (sample, output position), columns are
-// filters and the reduction runs over (channel, ky, kx). Patches are gathered on the fly.
+// filters and the reduction runs over (kernel tap, channel). Patches are gathered on the fly.
 inline constexpr const char *kConvForward = R"(
 @group(0) @binding(1) var<storage, read> input: array<f32>;
 @group(0) @binding(2) var<storage, read> weights: array<f32>;
 @group(0) @binding(3) var<storage, read> bias: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(16, 16)
+// Where the patches of this thread's four rows start: sample offset, top and left pixel.
+var<private> sample_start: vec4<u32>;
+var<private> top: vec4<i32>;
+var<private> left_edge: vec4<i32>;
+var<private> first_filter: u32;
+
+fn input_at(start: u32, channel: u32, iy: i32, ix: i32) -> f32 {
+  if (iy < 0 || ix < 0 || iy >= i32(p.h) || ix >= i32(p.w)) {
+    return 0.0;
+  }
+  return input[start + (channel * p.h + u32(iy)) * p.w + u32(ix)];
+}
+
+// Patch elements of the four rows at reduction index k.
+fn left(k: u32) -> vec4<f32> {
+  if (k >= p.c * p.kh * p.kw) {
+    return vec4<f32>(0.0);
+  }
+  let channel = k % p.c;
+  let tap = k / p.c;
+  let iy = top + i32(tap / p.kw);
+  let ix = left_edge + i32(tap % p.kw);
+  return vec4<f32>(input_at(sample_start.x, channel, iy.x, ix.x),
+                   input_at(sample_start.y, channel, iy.y, ix.y),
+                   input_at(sample_start.z, channel, iy.z, ix.z),
+                   input_at(sample_start.w, channel, iy.w, ix.w));
+}
+
+fn weight_at(filter_index: u32, offset: u32) -> f32 {
+  if (filter_index >= p.f) {
+    return 0.0;
+  }
+  return weights[filter_index * p.c * p.kh * p.kw + offset];
+}
+
+// Weights of the four filters at reduction index k.
+fn right(k: u32) -> vec4<f32> {
+  if (k >= p.c * p.kh * p.kw) {
+    return vec4<f32>(0.0);
+  }
+  let offset = (k % p.c) * p.kh * p.kw + k / p.c;
+  return vec4<f32>(weight_at(first_filter, offset), weight_at(first_filter + 1u, offset),
+                   weight_at(first_filter + 2u, offset), weight_at(first_filter + 3u, offset));
+}
+
+fn store(row: u32, values: vec4<f32>) {
+  let positions = p.oh * p.ow;
+  if (row >= p.b * positions) {
+    return;
+  }
+  for (var i = 0u; i < 4u; i++) {
+    let filter_index = first_filter + i;
+    if (filter_index < p.f) {
+      let index = ((row / positions) * p.f + filter_index) * positions + row % positions;
+      output[index] = activate(values[i] + bias[filter_index], p.act);
+    }
+  }
+}
+
+@compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>,
         @builtin(local_invocation_id) lid: vec3<u32>) {
-  let filter_index = gid.x;
-  let row = gid.y;
-  let positions = p.oh * p.ow;
-  let rows = p.b * positions;
   let depth = p.c * p.kh * p.kw;
+  let positions = p.oh * p.ow;
+  let rows = gid.y * 4u + LANES;
+  let position = rows % positions;
+  first_filter = gid.x * 4u;
+  sample_start = (rows / positions) * (p.c * p.h * p.w);
+  top = select(OUTSIDE, vec4<i32>((position / p.ow) * p.sh) - i32(p.ph),
+               rows < vec4<u32>(p.b * positions));
+  left_edge = vec4<i32>((position % p.ow) * p.sw) - i32(p.pw);
 
-  // Which sample_index and output pixel this row stands for.
-  let ox = row % p.ow;
-  let oy = (row / p.ow) % p.oh;
-  let sample_index = (row / p.ow) / p.oh;
-
-  var acc = 0.0;
-  for (var tile = 0u; tile < tile_count(depth); tile++) {
-    // Left operand: the input patch element for this row and reduction index.
-    let a_k = tile * TILE + lid.x;
-    var patch_value = 0.0;
-    if (row < rows && a_k < depth) {
-      let kx = a_k % p.kw;
-      let ky = (a_k / p.kw) % p.kh;
-      let channel = (a_k / p.kw) / p.kh;
-      let iy = i32(oy * p.sh + ky) - i32(p.ph);
-      let ix = i32(ox * p.sw + kx) - i32(p.pw);
-      if (iy >= 0 && iy < i32(p.h) && ix >= 0 && ix < i32(p.w)) {
-        let input_index = ((sample_index * p.c + channel) * p.h + u32(iy)) * p.w + u32(ix);
-        patch_value = input[input_index];
-      }
+  // Loop bounds must come from uniforms: browsers reject barriers under any other control flow.
+  for (var block = 0u; block < (depth + BLOCK_DEPTH - 1u) / BLOCK_DEPTH; block++) {
+    let first = block * BLOCK_DEPTH;
+    for (var i = 0u; i < 4u; i++) {
+      let a_k = lid.x * 4u + i;
+      let b_k = lid.y * 4u + i;
+      block_a[a_k * 8u + lid.y] = left(first + a_k);
+      block_b[b_k * 8u + lid.x] = right(first + b_k);
     }
-    tile_a[lid.y * TILE + lid.x] = patch_value;
-
-    // Right operand: the filter weight for this reduction index and column.
-    let b_k = tile * TILE + lid.y;
-    let weight_valid = b_k < depth && filter_index < p.f;
-    let weight = weights[filter_index * depth + b_k];
-    tile_b[lid.y * TILE + lid.x] = select(0.0, weight, weight_valid);
-
     workgroupBarrier();
-    acc = tile_dot(acc, lid.y, lid.x);
+    accumulate_block(lid);
     workgroupBarrier();
   }
-  if (row < rows && filter_index < p.f) {
-    let index = (sample_index * p.f + filter_index) * positions + oy * p.ow + ox;
-    output[index] = activate(acc + bias[filter_index], p.act);
-  }
+
+  store(rows.x, acc0);
+  store(rows.y, acc1);
+  store(rows.z, acc2);
+  store(rows.w, acc3);
 }
 )";
 
@@ -217,148 +305,241 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>,
 // (iy + pad - ky) divisible by s. Pixels are therefore processed per parity class (cy, cx), one
 // dispatch each: inside a class the usable taps are ky = ky0 + s * j with the same ky0 for every
 // pixel, so the GEMM has no skipped taps. Rows are (sample_index, pixel of the class), columns are
-// input channels and the reduction runs over (filter, j_y, j_x).
+// input channels and the reduction runs over (j_y, j_x, filter).
 inline constexpr const char *kConvBackwardInput = R"(
 @group(0) @binding(1) var<storage, read> grad_output: array<f32>;
 @group(0) @binding(2) var<storage, read> weights: array<f32>;
 @group(0) @binding(3) var<storage, read_write> grad_input: array<f32>;
+
+// Of this thread's four rows: sample offset, and the output pixel times the stride reached by
+// the first tap (it moves back one stride per tap).
+var<private> sample_start: vec4<u32>;
+var<private> reach_y: vec4<i32>;
+var<private> reach_x: vec4<i32>;
+var<private> first_channel: u32;
 
 // Number of values start, start + step, ... that are below `extent`.
 fn count(extent: u32, start: u32, step: u32) -> u32 {
   return select(0u, (extent - start + step - 1u) / step, start < extent);
 }
 
-@compute @workgroup_size(16, 16)
+// The kernel taps that can reach this parity class: how many, and the first one.
+fn taps() -> vec2<u32> {
+  let first = first_tap();
+  return vec2<u32>(count(p.kh, first.x, p.sh), count(p.kw, first.y, p.sw));
+}
+
+fn first_tap() -> vec2<u32> {
+  return vec2<u32>((p.cy + p.ph) % p.sh, (p.cx + p.pw) % p.sw);
+}
+
+fn gradient_at(start: u32, filter_index: u32, y: i32, x: i32) -> f32 {
+  if (y < 0 || x < 0) {
+    return 0.0;
+  }
+  let oy = u32(y) / p.sh;
+  let ox = u32(x) / p.sw;
+  if (oy >= p.oh || ox >= p.ow) {
+    return 0.0;
+  }
+  return grad_output[start + (filter_index * p.oh + oy) * p.ow + ox];
+}
+
+// Output gradients that the (tap, filter) of reduction index k sends to the four pixels.
+fn left(k: u32) -> vec4<f32> {
+  let usable = taps();
+  if (k >= p.f * usable.x * usable.y) {
+    return vec4<f32>(0.0);
+  }
+  let filter_index = k % p.f;
+  let tap = k / p.f;
+  let y = reach_y - i32((tap / usable.y) * p.sh);
+  let x = reach_x - i32((tap % usable.y) * p.sw);
+  return vec4<f32>(gradient_at(sample_start.x, filter_index, y.x, x.x),
+                   gradient_at(sample_start.y, filter_index, y.y, x.y),
+                   gradient_at(sample_start.z, filter_index, y.z, x.z),
+                   gradient_at(sample_start.w, filter_index, y.w, x.w));
+}
+
+fn weight_at(channel: u32, filter_index: u32, offset: u32) -> f32 {
+  if (channel >= p.c) {
+    return 0.0;
+  }
+  return weights[(filter_index * p.c + channel) * p.kh * p.kw + offset];
+}
+
+// The matching weights of the four channels.
+fn right(k: u32) -> vec4<f32> {
+  let usable = taps();
+  if (k >= p.f * usable.x * usable.y) {
+    return vec4<f32>(0.0);
+  }
+  let filter_index = k % p.f;
+  let tap = k / p.f;
+  let first = first_tap();
+  let offset = (first.x + (tap / usable.y) * p.sh) * p.kw + first.y + (tap % usable.y) * p.sw;
+  return vec4<f32>(weight_at(first_channel, filter_index, offset),
+                   weight_at(first_channel + 1u, filter_index, offset),
+                   weight_at(first_channel + 2u, filter_index, offset),
+                   weight_at(first_channel + 3u, filter_index, offset));
+}
+
+fn store(valid: bool, sample_index: u32, iy: u32, ix: u32, values: vec4<f32>) {
+  if (!valid) {
+    return;
+  }
+  for (var i = 0u; i < 4u; i++) {
+    let channel = first_channel + i;
+    if (channel < p.c) {
+      grad_input[((sample_index * p.c + channel) * p.h + iy) * p.w + ix] = values[i];
+    }
+  }
+}
+
+@compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>,
         @builtin(local_invocation_id) lid: vec3<u32>) {
-  let channel = gid.x;
-  let row = gid.y;
-
   // Pixels of this parity class, and the kernel taps that can reach them.
   let rows_y = count(p.h, p.cy, p.sh);
   let rows_x = count(p.w, p.cx, p.sw);
-  let first_ky = (p.cy + p.ph) % p.sh;
-  let first_kx = (p.cx + p.pw) % p.sw;
-  let taps_y = count(p.kh, first_ky, p.sh);
-  let taps_x = count(p.kw, first_kx, p.sw);
-  let rows = p.b * rows_y * rows_x;
-  let depth = p.f * taps_y * taps_x;
-
-  // Which sample_index and input pixel this row stands for.
-  var sample_index = 0u;
-  var pixel_y = 0u;
-  var pixel_x = 0u;
-  if (rows_x > 0u && rows_y > 0u) {
-    pixel_x = row % rows_x;
-    pixel_y = (row / rows_x) % rows_y;
-    sample_index = (row / rows_x) / rows_y;
+  if (rows_y == 0u || rows_x == 0u) {
+    return;
   }
-  let iy = pixel_y * p.sh + p.cy;
-  let ix = pixel_x * p.sw + p.cx;
+  let usable = taps();
+  let depth = p.f * usable.x * usable.y;
+  let first = first_tap();
 
-  var acc = 0.0;
-  for (var tile = 0u; tile < tile_count(depth); tile++) {
-    // Left operand: the output gradient that this (filter, tap) sends to the pixel.
-    let a_k = tile * TILE + lid.x;
-    var gradient = 0.0;
-    if (row < rows && a_k < depth) {
-      let tap_x = a_k % taps_x;
-      let tap_y = (a_k / taps_x) % taps_y;
-      let filter_index = (a_k / taps_x) / taps_y;
-      let oy_numerator = i32(iy + p.ph) - i32(first_ky + tap_y * p.sh);
-      let ox_numerator = i32(ix + p.pw) - i32(first_kx + tap_x * p.sw);
-      if (oy_numerator >= 0 && ox_numerator >= 0) {
-        let oy = u32(oy_numerator) / p.sh;
-        let ox = u32(ox_numerator) / p.sw;
-        if (oy < p.oh && ox < p.ow) {
-          let output_index = ((sample_index * p.f + filter_index) * p.oh + oy) * p.ow + ox;
-          gradient = grad_output[output_index];
-        }
-      }
+  let rows = gid.y * 4u + LANES;
+  let valid = rows < vec4<u32>(p.b * rows_y * rows_x);
+  let sample_index = rows / (rows_x * rows_y);
+  let iy = ((rows / rows_x) % rows_y) * p.sh + p.cy;
+  let ix = (rows % rows_x) * p.sw + p.cx;
+  first_channel = gid.x * 4u;
+  sample_start = sample_index * (p.f * p.oh * p.ow);
+  reach_y = select(OUTSIDE, vec4<i32>(iy + p.ph) - i32(first.x), valid);
+  reach_x = vec4<i32>(ix + p.pw) - i32(first.y);
+
+  // Loop bounds must come from uniforms: browsers reject barriers under any other control flow.
+  for (var block = 0u; block < (depth + BLOCK_DEPTH - 1u) / BLOCK_DEPTH; block++) {
+    let first = block * BLOCK_DEPTH;
+    for (var i = 0u; i < 4u; i++) {
+      let a_k = lid.x * 4u + i;
+      let b_k = lid.y * 4u + i;
+      block_a[a_k * 8u + lid.y] = left(first + a_k);
+      block_b[b_k * 8u + lid.x] = right(first + b_k);
     }
-    tile_a[lid.y * TILE + lid.x] = gradient;
-
-    // Right operand: the matching filter weight.
-    let b_k = tile * TILE + lid.y;
-    var weight = 0.0;
-    if (b_k < depth && channel < p.c) {
-      let tap_x = b_k % taps_x;
-      let tap_y = (b_k / taps_x) % taps_y;
-      let filter_index = (b_k / taps_x) / taps_y;
-      let ky = first_ky + tap_y * p.sh;
-      let kx = first_kx + tap_x * p.sw;
-      weight = weights[((filter_index * p.c + channel) * p.kh + ky) * p.kw + kx];
-    }
-    tile_b[lid.y * TILE + lid.x] = weight;
-
     workgroupBarrier();
-    acc = tile_dot(acc, lid.y, lid.x);
+    accumulate_block(lid);
     workgroupBarrier();
   }
-  if (row < rows && channel < p.c) {
-    grad_input[((sample_index * p.c + channel) * p.h + iy) * p.w + ix] = acc;
-  }
+
+  store(valid.x, sample_index.x, iy.x, ix.x, acc0);
+  store(valid.y, sample_index.y, iy.y, ix.y, acc1);
+  store(valid.z, sample_index.z, iy.z, ix.z, acc2);
+  store(valid.w, sample_index.w, iy.w, ix.w, acc3);
 }
 )";
 
 // Gradient of the convolution weights as an implicit GEMM: rows are filters, columns are
 // (channel, ky, kx) and the reduction runs over (sample, output position).
 //
-// The result is small but the reduction is long, so it is split into `m` slices of `k` tiles.
+// The result is small but the reduction is long, so it is split into `m` slices of `k` blocks.
 // Each slice is one layer of workgroups and writes its own partial sums; kSumSlices adds them.
 inline constexpr const char *kConvBackwardWeights = R"(
 @group(0) @binding(1) var<storage, read> grad_output: array<f32>;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(3) var<storage, read_write> slice_sums: array<f32>;
 
-@compute @workgroup_size(16, 16)
+var<private> first_filter: u32;
+// Channel and kernel tap (minus the padding) of this thread's four columns.
+var<private> channels: vec4<u32>;
+var<private> tap_y: vec4<i32>;
+var<private> tap_x: vec4<i32>;
+
+fn gradient_at(filter_index: u32, sample_index: u32, position: u32) -> f32 {
+  if (filter_index >= p.f) {
+    return 0.0;
+  }
+  return grad_output[(sample_index * p.f + filter_index) * p.oh * p.ow + position];
+}
+
+// Output gradients of the four filters at reduction index k.
+fn left(k: u32) -> vec4<f32> {
+  let positions = p.oh * p.ow;
+  if (k >= p.b * positions) {
+    return vec4<f32>(0.0);
+  }
+  let sample_index = k / positions;
+  let position = k % positions;
+  return vec4<f32>(gradient_at(first_filter, sample_index, position),
+                   gradient_at(first_filter + 1u, sample_index, position),
+                   gradient_at(first_filter + 2u, sample_index, position),
+                   gradient_at(first_filter + 3u, sample_index, position));
+}
+
+fn input_at(sample_index: u32, channel: u32, iy: i32, ix: i32) -> f32 {
+  if (iy < 0 || ix < 0 || iy >= i32(p.h) || ix >= i32(p.w)) {
+    return 0.0;
+  }
+  return input[((sample_index * p.c + channel) * p.h + u32(iy)) * p.w + u32(ix)];
+}
+
+// Input values under the four kernel taps at reduction index k.
+fn right(k: u32) -> vec4<f32> {
+  let positions = p.oh * p.ow;
+  if (k >= p.b * positions) {
+    return vec4<f32>(0.0);
+  }
+  let sample_index = k / positions;
+  let position = k % positions;
+  let iy = tap_y + i32((position / p.ow) * p.sh);
+  let ix = tap_x + i32((position % p.ow) * p.sw);
+  return vec4<f32>(input_at(sample_index, channels.x, iy.x, ix.x),
+                   input_at(sample_index, channels.y, iy.y, ix.y),
+                   input_at(sample_index, channels.z, iy.z, ix.z),
+                   input_at(sample_index, channels.w, iy.w, ix.w));
+}
+
+fn store(slice: u32, filter_index: u32, values: vec4<f32>, columns: vec4<u32>) {
+  let depth = p.c * p.kh * p.kw;
+  if (filter_index >= p.f) {
+    return;
+  }
+  for (var i = 0u; i < 4u; i++) {
+    if (columns[i] < depth) {
+      slice_sums[(slice * p.f + filter_index) * depth + columns[i]] = values[i];
+    }
+  }
+}
+
+@compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>,
         @builtin(local_invocation_id) lid: vec3<u32>) {
-  let depth = p.c * p.kh * p.kw;
-  let positions = p.oh * p.ow;
-  let terms = p.b * positions;
-  let filter_index = gid.y;
-  let tap = gid.x;
-  let slice = gid.z;
+  let columns = gid.x * 4u + LANES;
+  first_filter = gid.y * 4u;
+  channels = columns / (p.kh * p.kw);
+  tap_y = select(OUTSIDE, vec4<i32>((columns / p.kw) % p.kh) - i32(p.ph),
+                 columns < vec4<u32>(p.c * p.kh * p.kw));
+  tap_x = vec4<i32>(columns % p.kw) - i32(p.pw);
 
-  let kx = tap % p.kw;
-  let ky = (tap / p.kw) % p.kh;
-  let channel = (tap / p.kw) / p.kh;
-
-  var acc = 0.0;
-  for (var tile = 0u; tile < p.k; tile++) {
-    let first = (slice * p.k + tile) * TILE;
-
-    // Left operand: the output gradient of this filter at reduction index a_k.
-    let a_k = first + lid.x;
-    var gradient = 0.0;
-    if (filter_index < p.f && a_k < terms) {
-      gradient = grad_output[((a_k / positions) * p.f + filter_index) * positions + a_k % positions];
+  // Loop bounds must come from uniforms: browsers reject barriers under any other control flow.
+  for (var block = 0u; block < p.k; block++) {
+    let first = (gid.z * p.k + block) * BLOCK_DEPTH;
+    for (var i = 0u; i < 4u; i++) {
+      let a_k = lid.x * 4u + i;
+      let b_k = lid.y * 4u + i;
+      block_a[a_k * 8u + lid.y] = left(first + a_k);
+      block_b[b_k * 8u + lid.x] = right(first + b_k);
     }
-    tile_a[lid.y * TILE + lid.x] = gradient;
-
-    // Right operand: the input value under this kernel tap at reduction index b_k.
-    let b_k = first + lid.y;
-    var patch_value = 0.0;
-    if (tap < depth && b_k < terms) {
-      let ox = b_k % p.ow;
-      let oy = (b_k / p.ow) % p.oh;
-      let sample_index = b_k / positions;
-      let iy = i32(oy * p.sh + ky) - i32(p.ph);
-      let ix = i32(ox * p.sw + kx) - i32(p.pw);
-      if (iy >= 0 && iy < i32(p.h) && ix >= 0 && ix < i32(p.w)) {
-        patch_value = input[((sample_index * p.c + channel) * p.h + u32(iy)) * p.w + u32(ix)];
-      }
-    }
-    tile_b[lid.y * TILE + lid.x] = patch_value;
-
     workgroupBarrier();
-    acc = tile_dot(acc, lid.y, lid.x);
+    accumulate_block(lid);
     workgroupBarrier();
   }
-  if (filter_index < p.f && tap < depth) {
-    slice_sums[(slice * p.f + filter_index) * depth + tap] = acc;
-  }
+
+  store(gid.z, first_filter, acc0, columns);
+  store(gid.z, first_filter + 1u, acc1, columns);
+  store(gid.z, first_filter + 2u, acc2, columns);
+  store(gid.z, first_filter + 3u, acc3, columns);
 }
 )";
 

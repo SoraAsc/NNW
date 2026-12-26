@@ -530,6 +530,9 @@ Grid grid_for(size_t workgroups, size_t threads) {
 // Number of 16-wide tiles needed to cover `items`.
 uint32_t tiles_for(size_t items) { return static_cast<uint32_t>((items + 15) / 16); }
 
+// Number of 32-wide convolution blocks needed to cover `items`.
+uint32_t blocks_for(size_t items) { return static_cast<uint32_t>((items + 31) / 32); }
+
 KernelParams conv_params(const Conv2DShape &shape) {
   KernelParams p;
   p.b = shape.batch;
@@ -709,14 +712,14 @@ DeviceArray activation_backward(const DeviceArray &grad, const DeviceArray &outp
 DeviceArray conv2d_forward(const DeviceArray &input, const DeviceArray &weights,
                            const DeviceArray &bias, const Conv2DShape &shape, Act act) {
   const size_t rows = shape.batch * shape.output_height * shape.output_width;
-  if (!usable() || tiles_for(rows) > kMaxWorkgroupsPerDimension)
+  if (!usable() || blocks_for(rows) > kMaxWorkgroupsPerDimension)
     return {};
   KernelParams p = conv_params(shape);
   p.act = static_cast<uint32_t>(act);
 
   DeviceArray output = make_array(rows * shape.filters);
   if (!launch("conv_forward", kConvForward, p, {&input, &weights, &bias, &output},
-              tiles_for(shape.filters), tiles_for(rows)))
+              blocks_for(shape.filters), blocks_for(rows)))
     return {};
   return output;
 }
@@ -739,15 +742,15 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
         const size_t pixels_x =
             cx < shape.width ? (shape.width - cx + shape.stride_width - 1) / shape.stride_width : 0;
         const size_t rows = shape.batch * pixels_y * pixels_x;
-        if (tiles_for(rows) > kMaxWorkgroupsPerDimension)
+        if (blocks_for(rows) > kMaxWorkgroupsPerDimension)
           return false;
 
         KernelParams class_params = p;
         class_params.cy = cy;
         class_params.cx = cx;
-        const uint32_t row_tiles = std::max<uint32_t>(1, tiles_for(rows));
+        const uint32_t row_blocks = std::max<uint32_t>(1, blocks_for(rows));
         if (!launch("conv_backward_input", kConvBackwardInput, class_params,
-                    {&grad_output, &weights, grad_input}, tiles_for(shape.channels), row_tiles))
+                    {&grad_output, &weights, grad_input}, blocks_for(shape.channels), row_blocks))
           return false;
       }
     }
@@ -760,20 +763,20 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
 
   // Slices keep the GPU busy when there are few weights and bound the work of one workgroup, but
   // each one needs its own copy of the weights; very large layers get fewer, longer slices.
-  constexpr size_t kTilesPerSlice = 16;
+  constexpr size_t kBlocksPerSlice = 8;
   constexpr size_t kMaxPartialCount = size_t(16) << 20; // floats, 64 MiB
   const size_t depth = shape.channels * shape.kernel_height * shape.kernel_width;
-  const size_t tiles = tiles_for(shape.batch * shape.output_height * shape.output_width);
+  const size_t blocks = blocks_for(shape.batch * shape.output_height * shape.output_width);
   const size_t max_slices = std::max<size_t>(
       1, std::min<size_t>(kMaxWorkgroupsPerDimension, kMaxPartialCount / weight_count));
-  const size_t slices = std::min(max_slices, (tiles + kTilesPerSlice - 1) / kTilesPerSlice);
+  const size_t slices = std::min(max_slices, (blocks + kBlocksPerSlice - 1) / kBlocksPerSlice);
 
   KernelParams weight_params = p;
   weight_params.m = static_cast<uint32_t>(slices);
-  weight_params.k = static_cast<uint32_t>((tiles + slices - 1) / slices);
+  weight_params.k = static_cast<uint32_t>((blocks + slices - 1) / slices);
   DeviceArray partial = make_array(slices * weight_count);
   if (!launch("conv_backward_weights", kConvBackwardWeights, weight_params,
-              {&grad_output, &input, &partial}, tiles_for(depth), tiles_for(shape.filters),
+              {&grad_output, &input, &partial}, blocks_for(depth), blocks_for(shape.filters),
               static_cast<uint32_t>(slices)))
     return false;
 
