@@ -171,7 +171,7 @@ model.conv2d(8, 3, "relu").max_pool2d(2).flatten().dense(1, "sigmoid")
 ```
 
 As entradas NumPy podem usar `[batch, canais, altura, largura]` ou `[batch, features]`.
-Também estão disponíveis `nnw.Conv2D`, `nnw.MaxPool2D`, `nnw.Flatten` e `nnw.LayerNorm` (ou `model.layer_norm(epsilon=1e-5)`).
+Também estão disponíveis `nnw.Conv2D`, `nnw.MaxPool2D`, `nnw.Flatten`, `nnw.LayerNorm` (`model.layer_norm(epsilon=1e-5)`) e `nnw.Dropout` (`model.dropout(rate=0.5)`). Em `model.compile(...)`, `lr_schedule="linear"|"cosine"` e `min_learning_rate` configuram decaimento automático do learning rate.
 
 Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
 

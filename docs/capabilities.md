@@ -6,6 +6,8 @@ A NNW oferece redes densas e convolucionais, treinamento supervisionado, Q-learn
 | --- | --- | --- | --- | --- | --- |
 | Conv2D, MaxPool2D e Flatten | Sim | Sim | Sim | Sim | Sim |
 | LayerNorm | Sim | Sim | Sim | Sim | Sim |
+| Dropout | Sim | Sim | Sim | Sim | Sim |
+| LR Scheduler (Linear / Cosine) | Sim | Sim | Sim | Sim | Sim |
 | Redes densas e inferência em batch | Sim | Sim | Sim | Sim | Sim |
 | Linear, ReLU, sigmoid, tanh e softmax | Sim | Sim | Sim | Sim | Sim |
 | Treinamento com SGD e AdamW | Sim | Sim | Sim | Sim | Sim |
