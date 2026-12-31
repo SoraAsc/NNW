@@ -5,7 +5,7 @@
 #include <cmath>
 #include <memory>
 
-static int check_activation(ActivationType type, const char* name) {
+static int check_activation(ActivationType type, const char *name) {
   int failures = 0;
   Tensor input(std::vector<float>{-0.7f, 0.2f, 1.1f, 0.4f, -0.3f, 0.8f}, {2, 3});
   Tensor upstream(std::vector<float>{0.3f, -0.4f, 0.2f, -0.1f, 0.5f, 0.7f}, {2, 3});
@@ -30,8 +30,8 @@ static int check_activation(ActivationType type, const char* name) {
 
     float plus_value = Tensor::sum(Tensor::mul(plus, upstream));
     float minus_value = Tensor::sum(Tensor::mul(minus, upstream));
-    failures += !check_close(analytical.data()[i],
-        (plus_value - minus_value) / (2.0f * epsilon), tolerance, name);
+    failures += !check_close(analytical.data()[i], (plus_value - minus_value) / (2.0f * epsilon),
+                             tolerance, name);
   }
   return failures;
 }
@@ -49,8 +49,8 @@ static int check_bce() {
     plus.data()[i] += epsilon;
     Tensor minus = prediction;
     minus.data()[i] -= epsilon;
-    const float numerical = (loss.forward(plus, target) - loss.forward(minus, target)) /
-                            (2.0f * epsilon);
+    const float numerical =
+        (loss.forward(plus, target) - loss.forward(minus, target)) / (2.0f * epsilon);
     failures += !check_close(analytical.data()[i], numerical, tolerance, "BCE gradient");
   }
   return failures;

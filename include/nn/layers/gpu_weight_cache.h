@@ -22,8 +22,7 @@ public:
 
   // The current value on the GPU, uploading the host tensor only when it changed.
   nnw::backend::gpu::DeviceArray current(const Tensor &host) {
-    if (value_stale)
-      return value;
+    if (value_stale) return value;
     const size_t count = host.numel();
     const bool same = value.valid() && uploaded_.size() == count &&
                       std::memcmp(uploaded_.data(), host.data(), count * sizeof(float)) == 0;
@@ -36,8 +35,7 @@ public:
 
   // The host tensors now hold what is on the GPU.
   void synced(const Tensor &host) {
-    if (value_stale)
-      uploaded_.assign(host.data(), host.data() + host.numel());
+    if (value_stale) uploaded_.assign(host.data(), host.data() + host.numel());
     value_stale = gradient_stale = false;
   }
 

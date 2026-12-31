@@ -26,13 +26,11 @@ template <typename Exception, typename Function> int expect_throw(Function funct
 int check_shape_and_order(const std::vector<size_t> &shape) {
   FlattenLayer layer;
   Tensor input(shape);
-  for (size_t i = 0; i < input.numel(); ++i)
-    input.data()[i] = static_cast<float>(i);
+  for (size_t i = 0; i < input.numel(); ++i) input.data()[i] = static_cast<float>(i);
   const Tensor output = layer.forward(input);
   int failures = output.shape() != std::vector<size_t>{shape[0], input.numel() / shape[0]};
   Tensor upstream(output.shape());
-  for (size_t i = 0; i < upstream.numel(); ++i)
-    upstream.data()[i] = static_cast<float>(i) * -0.5f;
+  for (size_t i = 0; i < upstream.numel(); ++i) upstream.data()[i] = static_cast<float>(i) * -0.5f;
   const Tensor grad_input = layer.backward(upstream);
   failures += grad_input.shape() != shape;
   for (size_t i = 0; i < input.numel(); ++i) {
@@ -54,8 +52,7 @@ Model make_cnn(bool pooling = false) {
   Model model;
   model.add_layer(
       std::make_unique<Conv2DLayer>(1, 2, 2, 2, nnw::Conv2DOptions{}, ActivationType::TANH));
-  if (pooling)
-    model.add_layer(std::make_unique<MaxPool2DLayer>());
+  if (pooling) model.add_layer(std::make_unique<MaxPool2DLayer>());
   model.add_layer(std::make_unique<FlattenLayer>());
   // Two 2x2 maps give 8 features, or 2 features after optional 2x2 pooling.
   model.add_layer(std::make_unique<DenseLayer>(pooling ? 2 : 8, 1));
@@ -97,8 +94,7 @@ int check_derivative(Tensor &variable, const Tensor &analytical,
 int check_cnn_gradients(bool pooling = false) {
   Model model = make_cnn(pooling);
   Tensor input({2, 1, 3, 3});
-  for (size_t i = 0; i < input.numel(); ++i)
-    input.data()[i] = 0.1f * (static_cast<int>(i % 9) - 4);
+  for (size_t i = 0; i < input.numel(); ++i) input.data()[i] = 0.1f * (static_cast<int>(i % 9) - 4);
   const Tensor upstream(std::vector<float>{0.3f, -0.4f}, {2, 1});
   model.forward(input);
   const Tensor grad_input = model.backward(upstream);
@@ -136,8 +132,7 @@ int check_cnn_training() {
   config.shuffle = false;
   Trainer trainer(&model, &loss, &optimizer, config);
   const float before = loss.forward(model.forward(input), target);
-  for (size_t epoch = 0; epoch < 150; ++epoch)
-    trainer.train_epoch(input, target);
+  for (size_t epoch = 0; epoch < 150; ++epoch) trainer.train_epoch(input, target);
   const float after = loss.forward(model.forward(input), target);
   if (!std::isfinite(after) || after >= before * 0.01f) {
     std::cerr << "FAIL: CNN training did not reduce loss sufficiently (" << before << " -> "

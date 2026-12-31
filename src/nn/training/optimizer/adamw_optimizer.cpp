@@ -3,31 +3,23 @@
 #include <cmath>
 #include <stdexcept>
 
-AdamW::AdamW(Model& model, float lr, float beta1, float beta2, float eps, float weight_decay)
-  : m_model(model),
-    m_learning_rate(lr),
-    m_beta1(beta1),
-    m_beta2(beta2),
-    m_eps(eps),
-    m_weight_decay(weight_decay),
-    m_t(0)
-{
+AdamW::AdamW(Model &model, float lr, float beta1, float beta2, float eps, float weight_decay)
+    : m_model(model), m_learning_rate(lr), m_beta1(beta1), m_beta2(beta2), m_eps(eps),
+      m_weight_decay(weight_decay), m_t(0) {
   if (m_learning_rate <= 0.0f) throw std::invalid_argument("AdamW: lr must be > 0");
 }
 
-void AdamW::ensure_moments(Tensor* param) {
+void AdamW::ensure_moments(Tensor *param) {
   if (m_moments.find(param) == m_moments.end())
     m_moments.emplace(param, AdamWMoments(param->shape()));
 }
 
-void AdamW::zero_grad() {
-  m_model.clear_state();
-}
+void AdamW::zero_grad() { m_model.clear_state(); }
 
 void AdamW::moments_to_host() {
   namespace gpu = nnw::backend::gpu;
   bool stale = false;
-  for (auto& [parameter, moments] : m_moments) {
+  for (auto &[parameter, moments] : m_moments) {
     if (!moments.on_device) continue;
     stale = true;
     gpu::schedule_download(moments.device_m, moments.m.data(), moments.m.numel());
@@ -35,7 +27,7 @@ void AdamW::moments_to_host() {
   }
   if (!stale) return;
   if (!gpu::flush_downloads()) throw std::runtime_error("AdamW: GPU readback failed");
-  for (auto& [parameter, moments] : m_moments) moments.on_device = false;
+  for (auto &[parameter, moments] : m_moments) moments.on_device = false;
 }
 
 void AdamW::finish_on_device() {
@@ -47,23 +39,22 @@ void AdamW::finish_on_device() {
 
 void AdamW::step_on_device() {
   namespace gpu = nnw::backend::gpu;
-  std::vector<GpuParameter*> parameters;
-  std::vector<AdamWMoments*> states;
+  std::vector<GpuParameter *> parameters;
+  std::vector<AdamWMoments *> states;
   std::vector<gpu::TrainedArray> arrays;
-  for (const auto& layer : m_model.layers()) {
+  for (const auto &layer : m_model.layers()) {
     const auto host = layer->get_parameters();
     const auto device = layer->gpu_parameters();
     for (size_t i = 0; i < device.size(); ++i) {
       ensure_moments(host[i].first);
-      AdamWMoments& moments = m_moments.at(host[i].first);
+      AdamWMoments &moments = m_moments.at(host[i].first);
       if (!moments.on_device) {
         moments.device_m = gpu::upload(moments.m.data(), moments.m.numel());
         moments.device_v = gpu::upload(moments.v.data(), moments.v.numel());
       }
       parameters.push_back(device[i]);
       states.push_back(&moments);
-      arrays.push_back(
-          {device[i]->value, device[i]->gradient, moments.device_m, moments.device_v});
+      arrays.push_back({device[i]->value, device[i]->gradient, moments.device_m, moments.device_v});
     }
   }
   m_t += 1;
@@ -93,12 +84,12 @@ void AdamW::step() {
   const float bias_correction1 = 1.0f - std::pow(m_beta1, (double)m_t);
   const float bias_correction2 = 1.0f - std::pow(m_beta2, (double)m_t);
 
-  for (const auto& layer_ptr : m_model.layers()) {
-    auto* layer = layer_ptr.get();
+  for (const auto &layer_ptr : m_model.layers()) {
+    auto *layer = layer_ptr.get();
     auto params = layer->get_parameters();
     for (auto &pg : params) {
-      Tensor* p = pg.first;
-      Tensor* g = pg.second;
+      Tensor *p = pg.first;
+      Tensor *g = pg.second;
       if (!p || !g) continue;
       size_t n = p->numel();
       if (n == 0) continue;
@@ -107,16 +98,14 @@ void AdamW::step() {
       ensure_moments(p);
       AdamWMoments &mom = m_moments.at(p);
 
-      float* p_data = p->data();
-      float* g_data = g->data();
-      float* m_data = mom.m.data();
-      float* v_data = mom.v.data();
+      float *p_data = p->data();
+      float *g_data = g->data();
+      float *m_data = mom.m.data();
+      float *v_data = mom.v.data();
 
-      nnw::backend::cpu::adamw_update(
-          p_data, g_data, m_data, v_data, n, m_beta1, m_beta2,
-          one_minus_beta1, one_minus_beta2, bias_correction1,
-          bias_correction2, m_eps, m_learning_rate, m_weight_decay);
+      nnw::backend::cpu::adamw_update(p_data, g_data, m_data, v_data, n, m_beta1, m_beta2,
+                                      one_minus_beta1, one_minus_beta2, bias_correction1,
+                                      bias_correction2, m_eps, m_learning_rate, m_weight_decay);
     }
   }
 }
-  

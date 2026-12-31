@@ -59,14 +59,11 @@ public:
         m_output_shape(std::move(other.m_output_shape)), m_model(std::move(other.m_model)),
         m_loss(std::move(other.m_loss)), m_optimizer(std::move(other.m_optimizer)),
         m_trainer(std::move(other.m_trainer)) {
-    if (m_trainer)
-      throw std::logic_error("A compiled Model cannot be moved");
+    if (m_trainer) throw std::logic_error("A compiled Model cannot be moved");
   }
   Model &operator=(Model &&other) {
-    if (this == &other)
-      return *this;
-    if (m_trainer || other.m_trainer)
-      throw std::logic_error("A compiled Model cannot be moved");
+    if (this == &other) return *this;
+    if (m_trainer || other.m_trainer) throw std::logic_error("A compiled Model cannot be moved");
     m_input_dim = other.m_input_dim;
     m_output_dim = other.m_output_dim;
     m_input_shape = std::move(other.m_input_shape);
@@ -80,8 +77,7 @@ public:
   Model &operator=(const Model &) = delete;
 
   Model &add_dense(size_t units, Activation activation = ActivationType::LINEAR) {
-    if (units == 0)
-      throw std::invalid_argument("Dense units must be greater than zero");
+    if (units == 0) throw std::invalid_argument("Dense units must be greater than zero");
     const auto &shape = current_shape();
     if (shape.size() != 1)
       throw std::invalid_argument("Dense requires vector input; add Flatten after Conv2D");
@@ -112,8 +108,7 @@ public:
   }
 
   Model &compile(Optimizer optimizer, Loss loss, float learning_rate, FitOptions options = {}) {
-    if (m_output_dim == 0)
-      throw std::logic_error("Cannot compile a model without layers");
+    if (m_output_dim == 0) throw std::logic_error("Cannot compile a model without layers");
     if (!std::isfinite(learning_rate) || learning_rate <= 0.0f)
       throw std::invalid_argument("Learning rate must be greater than zero");
     m_loss = create_loss(loss);
@@ -154,8 +149,7 @@ public:
   }
 
   Tensor predict(const Tensor &inputs) {
-    if (m_output_dim == 0)
-      throw std::logic_error("Cannot predict with a model without layers");
+    if (m_output_dim == 0) throw std::logic_error("Cannot predict with a model without layers");
     if (!matches_batch_shape(inputs, m_input_shape))
       throw std::invalid_argument("Prediction input shape does not match the model");
     return m_model.forward(inputs);
@@ -189,14 +183,12 @@ public:
 
 private:
   static size_t ensure_movable(const Model &model) {
-    if (model.m_trainer)
-      throw std::logic_error("A compiled Model cannot be moved");
+    if (model.m_trainer) throw std::logic_error("A compiled Model cannot be moved");
     return model.m_input_dim;
   }
 
   void ensure_compiled() const {
-    if (!m_trainer)
-      throw std::logic_error("Model must be compiled before fit");
+    if (!m_trainer) throw std::logic_error("Model must be compiled before fit");
   }
 
   void validate_batch(const Tensor &inputs, const Tensor &targets) const {
@@ -215,8 +207,7 @@ private:
   }
 
   Model &append(std::unique_ptr<::Layer> layer) {
-    if (m_trainer)
-      throw std::logic_error("Cannot add layers to a compiled model");
+    if (m_trainer) throw std::logic_error("Cannot add layers to a compiled model");
     auto output_shape = layer->infer_output_shape(current_shape());
     const size_t output_dim = feature_count(output_shape);
     m_model.add_layer(std::move(layer));
@@ -266,8 +257,7 @@ public:
   }
 
   SequentialBuilder &dense(size_t units, Activation activation = ActivationType::LINEAR) {
-    if (units == 0)
-      throw std::invalid_argument("Dense units must be greater than zero");
+    if (units == 0) throw std::invalid_argument("Dense units must be greater than zero");
     m_layers.push_back({SequentialLayerSpec::Kind::Dense, units, activation});
     return *this;
   }

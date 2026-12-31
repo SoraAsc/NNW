@@ -1,9 +1,9 @@
-#include "rl/tabular/q_table.h"
 #include "rl/tabular/q_learning_agent.h"
+#include "rl/tabular/q_table.h"
 #include "test_helpers.h"
 
-#include <cstdio>
 #include <chrono>
+#include <cstdio>
 #include <string>
 
 int main() {
@@ -15,7 +15,8 @@ int main() {
   failures += !table.is_valid_index(2, 1);
   failures += table.is_valid_index(3, 0);
 
-  const std::string path = "nnw_qtable_test_" +
+  const std::string path =
+      "nnw_qtable_test_" +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bin";
   failures += !table.save(path);
   QTable loaded(1, 1);
@@ -28,10 +29,12 @@ int main() {
   agent.get_qtable()->set(0, 1, 2.0f);
   failures += !(agent.choose_action(0) == 1);
   agent.update(0, 0, 1.0f, 1, true);
-  failures += !check_close(agent.get_qtable()->get(0, 0), 0.5f, 1e-6f, "Q-learning terminal update");
+  failures +=
+      !check_close(agent.get_qtable()->get(0, 0), 0.5f, 1e-6f, "Q-learning terminal update");
 
   agent.set_training(false);
   agent.update(0, 0, 100.0f, 1, true);
-  failures += !check_close(agent.get_qtable()->get(0, 0), 0.5f, 1e-6f, "Q-learning evaluation mode");
+  failures +=
+      !check_close(agent.get_qtable()->get(0, 0), 0.5f, 1e-6f, "Q-learning evaluation mode");
   return finish_tests(failures);
 }

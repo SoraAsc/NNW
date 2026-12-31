@@ -68,8 +68,7 @@ int check_gradients(ActivationType activation, const nnw::Conv2DOptions &options
     upstream.data()[i] = 0.1f * (static_cast<int>(i % 9) - 4);
 
   // A backward pass replaces stale gradients rather than accumulating across calls.
-  for (const auto &parameter : layer.get_parameters())
-    parameter.second->fill(99.0f);
+  for (const auto &parameter : layer.get_parameters()) parameter.second->fill(99.0f);
   const Tensor grad_input = layer.backward(upstream);
   int failures = grad_input.shape() != input.shape();
   const auto objective = [&] { return weighted_output(layer.forward(input), upstream); };
@@ -87,8 +86,7 @@ int check_stacked_layers() {
   model.add_layer(
       std::make_unique<Conv2DLayer>(1, 2, 2, 2, nnw::Conv2DOptions{}, ActivationType::TANH));
   model.add_layer(std::make_unique<Conv2DLayer>(2, 1, 1, 1));
-  for (const auto &layer : model.layers())
-    initialize_parameters(*layer);
+  for (const auto &layer : model.layers()) initialize_parameters(*layer);
   Tensor input({2, 1, 3, 4});
   input.fill(0.2f);
   const Tensor output = model.forward(input);
@@ -116,8 +114,7 @@ int check_stacked_layers() {
 int check_training(bool use_adamw) {
   Model model;
   model.add_layer(std::make_unique<Conv2DLayer>(1, 1, 2, 2));
-  for (const auto &parameter : model.layers()[0]->get_parameters())
-    parameter.first->zero();
+  for (const auto &parameter : model.layers()[0]->get_parameters()) parameter.first->zero();
   Tensor input({4, 1, 3, 4});
   for (size_t i = 0; i < input.numel(); ++i)
     input.data()[i] = 0.15f * (static_cast<int>(i % 13) - 6);
@@ -135,8 +132,7 @@ int check_training(bool use_adamw) {
   config.shuffle = false;
   Trainer trainer(&model, &loss, optimizer.get(), config);
   const float before = loss.forward(model.forward(input), target);
-  for (size_t epoch = 0; epoch < 100; ++epoch)
-    trainer.train_epoch(input, target);
+  for (size_t epoch = 0; epoch < 100; ++epoch) trainer.train_epoch(input, target);
   const float after = loss.forward(model.forward(input), target);
   if (!std::isfinite(after) || after >= before * 0.01f) {
     std::cerr << "FAIL: Conv2D training did not reduce loss sufficiently (" << before << " -> "
@@ -176,8 +172,7 @@ int check_state_and_validation() {
       failures += !check_close(parameter.second->data()[i], 0.0f, 0.0f, "Conv2D zero gradients");
   layer.reset_parameters();
   failures += expect_throw<std::logic_error>([&] { layer.backward(upstream); });
-  if (layer.input_view().numel() != 0 || layer.output_view().numel() != 0)
-    ++failures;
+  if (layer.input_view().numel() != 0 || layer.output_view().numel() != 0) ++failures;
   return failures;
 }
 

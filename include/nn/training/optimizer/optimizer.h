@@ -19,4 +19,4 @@ public:
   virtual ~Optimizer() = default;
 };
 
-std::unique_ptr<Optimizer> create_optimizer(Model& model, OptimizerType type, float learning_rate);
+std::unique_ptr<Optimizer> create_optimizer(Model &model, OptimizerType type, float learning_rate);

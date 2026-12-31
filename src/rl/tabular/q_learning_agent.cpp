@@ -1,19 +1,15 @@
 #include "rl/tabular/q_learning_agent.h"
+#include "rl/tabular/policy/epsilon_greedy_policy.h"
+#include "rl/tabular/policy/greedy_policy.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include "rl/tabular/policy/epsilon_greedy_policy.h"
-#include "rl/tabular/policy/greedy_policy.h"
 #include <cstdio>
 
-QLearningAgent::QLearningAgent(size_t states_num,
-                               size_t actions_num,
-                               float learning_rate,
+QLearningAgent::QLearningAgent(size_t states_num, size_t actions_num, float learning_rate,
                                float discount_factor)
-  : m_learning_rate(learning_rate),
-    m_discount_factor(discount_factor),
-    m_training(true) {
-  
+    : m_learning_rate(learning_rate), m_discount_factor(discount_factor), m_training(true) {
+
   m_q_table = std::make_unique<QTable>(states_num, actions_num);
   m_policy = std::make_unique<EpsilonGreedyPolicy>(0.1f);
 
@@ -26,7 +22,7 @@ QLearningAgent::QLearningAgent(size_t states_num,
 }
 
 size_t QLearningAgent::choose_action(size_t state) const {
-  const float* q_values = m_q_table->get_row(state);
+  const float *q_values = m_q_table->get_row(state);
   assert(q_values != nullptr && "QLearningAgent::choose_action() - invalid state");
   if (!q_values) return 0;
 
@@ -34,8 +30,8 @@ size_t QLearningAgent::choose_action(size_t state) const {
   return m_policy->select_action(q_values, action_count, m_training);
 }
 
-void QLearningAgent::update(size_t state, size_t action, float reward, 
-                            size_t next_state, bool done) {
+void QLearningAgent::update(size_t state, size_t action, float reward, size_t next_state,
+                            bool done) {
   if (!m_training) return;
 
   if (m_reward_clip_enabled) {
@@ -59,7 +55,7 @@ void QLearningAgent::update(size_t state, size_t action, float reward,
 }
 
 float QLearningAgent::get_max_qvalue(size_t state) const {
-  const float* q_values = m_q_table->get_row(state);
+  const float *q_values = m_q_table->get_row(state);
   if (!q_values) {
     std::fprintf(stderr, "QLearningAgent::get_max_qvalue() - invalid state %zu\n", state);
     return 0.0f;
@@ -76,20 +72,20 @@ float QLearningAgent::get_max_qvalue(size_t state) const {
 
 void QLearningAgent::set_epsilon(float epsilon) {
   if (!m_policy) return;
-  if (auto eps = dynamic_cast<EpsilonGreedyPolicy*>(m_policy.get()))
-    eps->set_epsilon(epsilon);
+  if (auto eps = dynamic_cast<EpsilonGreedyPolicy *>(m_policy.get())) eps->set_epsilon(epsilon);
 }
 
 float QLearningAgent::get_epsilon() const {
   if (!m_policy) return 0.0f;
-  if (auto eps = dynamic_cast<const EpsilonGreedyPolicy*>(m_policy.get()))
+  if (auto eps = dynamic_cast<const EpsilonGreedyPolicy *>(m_policy.get()))
     return eps->get_epsilon();
   return 0.0f;
 }
 
 int QLearningAgent::get_policy_type() const {
   if (!m_policy) return 0; // RL_POLICY_GREEDY
-  if (dynamic_cast<const EpsilonGreedyPolicy*>(m_policy.get())) return 1; // RL_POLICY_EPSILON_GREEDY
+  if (dynamic_cast<const EpsilonGreedyPolicy *>(m_policy.get()))
+    return 1; // RL_POLICY_EPSILON_GREEDY
   return 0;
 }
 
@@ -135,4 +131,6 @@ double QLearningAgent::get_last_episode_reward() const { return m_telemetry.last
 size_t QLearningAgent::get_episode_count() const { return m_telemetry.episodes; }
 
 size_t QLearningAgent::get_last_episode_length() const { return m_telemetry.last_episode_length; }
-double QLearningAgent::get_average_episode_length() const { return m_telemetry.average_episode_length; }
+double QLearningAgent::get_average_episode_length() const {
+  return m_telemetry.average_episode_length;
+}

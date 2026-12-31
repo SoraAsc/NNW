@@ -12,16 +12,18 @@ static int train_with_optimizer(bool adamw) {
   Model model;
   model.add_layer(std::make_unique<DenseLayer>(1, 1, ActivationType::LINEAR));
   // Make the starting point deterministic and deliberately imperfect.
-  for (const auto& layer : model.layers()) {
-    for (auto& [parameter, gradient] : layer->get_parameters()) {
+  for (const auto &layer : model.layers()) {
+    for (auto &[parameter, gradient] : layer->get_parameters()) {
       (void)gradient;
       parameter->zero();
     }
   }
   MSELoss loss;
   std::unique_ptr<Optimizer> optimizer;
-  if (adamw) optimizer = std::make_unique<AdamW>(model, 0.05f);
-  else optimizer = std::make_unique<SGD>(model, 0.05f);
+  if (adamw)
+    optimizer = std::make_unique<AdamW>(model, 0.05f);
+  else
+    optimizer = std::make_unique<SGD>(model, 0.05f);
   TrainerConfig config;
   config.epochs = 100;
   config.batch_size = 2;
@@ -30,7 +32,7 @@ static int train_with_optimizer(bool adamw) {
   size_t callback_count = 0;
   size_t last_step = 0;
   float callback_loss = -1.0f;
-  trainer.on_update([&](const TrainingUpdate& update) {
+  trainer.on_update([&](const TrainingUpdate &update) {
     ++callback_count;
     last_step = update.step;
     callback_loss = update.loss;
@@ -39,30 +41,30 @@ static int train_with_optimizer(bool adamw) {
       try {
         (void)update.state.layers[0].parameter("weights");
         (void)update.state.layers[0].gradient("weights");
-      } catch (...) { callback_loss = -3.0f; }
+      } catch (...) {
+        callback_loss = -3.0f;
+      }
     }
   });
 
   const Tensor inputs(std::vector<float>{0.0f, 1.0f}, {2, 1});
   const Tensor targets(std::vector<float>{0.0f, 1.0f}, {2, 1});
 
-  const float before = loss.forward(model.forward(
-      Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
-      Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));
+  const float before = loss.forward(model.forward(Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
+                                    Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));
   trainer.train_epochs(inputs, targets);
   if (callback_count != config.epochs || last_step != config.epochs || callback_loss < 0.0f)
     return 1;
-  const float after = loss.forward(model.forward(
-      Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
-      Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));
+  const float after = loss.forward(model.forward(Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1})),
+                                   Tensor(std::vector<float>{0.0f, 1.0f}, {2, 1}));
   return after < before ? 0 : 1;
 }
 
 static int train_direct_batch() {
   Model model;
   model.add_layer(std::make_unique<DenseLayer>(1, 1, ActivationType::LINEAR));
-  for (const auto& layer : model.layers())
-    for (auto& [parameter, gradient] : layer->get_parameters()) {
+  for (const auto &layer : model.layers())
+    for (auto &[parameter, gradient] : layer->get_parameters()) {
       (void)gradient;
       parameter->zero();
     }
@@ -88,7 +90,9 @@ static int reject_invalid_batches() {
   bool threw = false;
   try {
     trainer.train_batch(Tensor({2, 1}), Tensor({1, 1}));
-  } catch (const std::invalid_argument&) { threw = true; }
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
   return threw ? 0 : 1;
 }
 

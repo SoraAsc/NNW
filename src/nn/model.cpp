@@ -1,17 +1,17 @@
 #include "nn/model.h"
 #include "nn/backend/gpu_backend.h"
 #include "nn/shape.h"
-#include <stdexcept>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace {
-TensorStats stats_for(const TensorView& view) {
+TensorStats stats_for(const TensorView &view) {
   TensorStats stats;
   stats.count = view.numel();
   if (stats.count == 0) return stats;
-  const TensorView& read_view = view;
-  const float* values = read_view.data();
+  const TensorView &read_view = view;
+  const float *values = read_view.data();
   stats.min = stats.max = values[0];
   float sum = 0.0f;
   for (std::size_t i = 0; i < stats.count; ++i) {
@@ -29,15 +29,15 @@ TensorStats stats_for(const TensorView& view) {
   return stats;
 }
 
-}
+} // namespace
 
-const TensorView& LayerState::parameter(const std::string& name) const {
+const TensorView &LayerState::parameter(const std::string &name) const {
   for (std::size_t i = 0; i < parameter_names.size(); ++i)
     if (parameter_names[i] == name && i < parameters.size()) return parameters[i];
   throw std::out_of_range("Unknown layer parameter: " + name);
 }
 
-const TensorView& LayerState::gradient(const std::string& name) const {
+const TensorView &LayerState::gradient(const std::string &name) const {
   for (std::size_t i = 0; i < gradient_names.size(); ++i)
     if (gradient_names[i] == name && i < gradients.size()) return gradients[i];
   throw std::out_of_range("Unknown layer gradient: " + name);
@@ -48,35 +48,35 @@ void Model::add_layer(std::unique_ptr<Layer> layer) {
   m_layers.push_back(std::move(layer));
 }
 
-std::vector<size_t> Model::infer_output_shape(const std::vector<size_t>& input_shape) const {
+std::vector<size_t> Model::infer_output_shape(const std::vector<size_t> &input_shape) const {
   nnw::feature_count(input_shape);
   auto shape = input_shape;
-  for (const auto& layer : m_layers) shape = layer->infer_output_shape(shape);
+  for (const auto &layer : m_layers) shape = layer->infer_output_shape(shape);
   return shape;
 }
 
-bool Model::gpu_plan(const std::vector<size_t>& sample_shape, size_t batch, double* macs) const {
+bool Model::gpu_plan(const std::vector<size_t> &sample_shape, size_t batch, double *macs) const {
   namespace gpu = nnw::backend::gpu;
   if (m_layers.empty() || !gpu::enabled()) return false;
   std::vector<size_t> shape = sample_shape;
   double total = 0.0;
   try {
-    for (const auto& layer : m_layers) {
+    for (const auto &layer : m_layers) {
       if (!layer->gpu_capable()) return false;
       total += layer->gpu_macs(shape);
       shape = layer->infer_output_shape(shape);
     }
-  } catch (const std::exception&) {
-    return false;  // let the CPU path report the shape error
+  } catch (const std::exception &) {
+    return false; // let the CPU path report the shape error
   }
   if (macs) *macs = total * static_cast<double>(batch);
   return gpu::worth_it(total * static_cast<double>(batch));
 }
 
-bool Model::forward_device(nnw::backend::gpu::DeviceArray& x, size_t batch,
-                           const std::vector<size_t>& sample_shape, std::vector<size_t>& shape) {
+bool Model::forward_device(nnw::backend::gpu::DeviceArray &x, size_t batch,
+                           const std::vector<size_t> &sample_shape, std::vector<size_t> &shape) {
   shape = sample_shape;
-  for (const auto& layer : m_layers) {
+  for (const auto &layer : m_layers) {
     x = layer->forward_gpu(x, batch, shape);
     if (!x.valid()) return false;
     shape = layer->infer_output_shape(shape);
@@ -84,7 +84,7 @@ bool Model::forward_device(nnw::backend::gpu::DeviceArray& x, size_t batch,
   return true;
 }
 
-bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
+bool Model::try_forward_gpu(const Tensor &input, Tensor &output) {
   namespace gpu = nnw::backend::gpu;
   if (input.shape().size() < 2 || input.numel() == 0) return false;
   const size_t batch = input.shape()[0];
@@ -105,8 +105,8 @@ bool Model::try_forward_gpu(const Tensor& input, Tensor& output) {
   return true;
 }
 
-nnw::backend::gpu::DeviceArray Model::train_forward(const float* input, size_t batch,
-                                                    const std::vector<size_t>& sample_shape) {
+nnw::backend::gpu::DeviceArray Model::train_forward(const float *input, size_t batch,
+                                                    const std::vector<size_t> &sample_shape) {
   namespace gpu = nnw::backend::gpu;
   m_last_forward_gpu = false;
   if (!gpu_plan(sample_shape, batch, nullptr)) return {};
@@ -119,7 +119,7 @@ nnw::backend::gpu::DeviceArray Model::train_forward(const float* input, size_t b
   return x;
 }
 
-void Model::train_backward(const nnw::backend::gpu::DeviceArray& grad_output) {
+void Model::train_backward(const nnw::backend::gpu::DeviceArray &grad_output) {
   if (!m_last_forward_gpu)
     throw std::logic_error("Model::train_backward requires a successful train_forward");
   backward_device(grad_output, false);
@@ -128,7 +128,7 @@ void Model::train_backward(const nnw::backend::gpu::DeviceArray& grad_output) {
 void Model::sync_from_device() {
   namespace gpu = nnw::backend::gpu;
   bool stale = false;
-  for (const auto& layer : m_layers) {
+  for (const auto &layer : m_layers) {
     const auto host = layer->get_parameters();
     const auto device = layer->gpu_parameters();
     for (size_t i = 0; i < device.size(); ++i) {
@@ -142,15 +142,15 @@ void Model::sync_from_device() {
   }
   if (!stale) return;
   if (!gpu::flush_downloads()) throw std::runtime_error("Model: GPU readback failed");
-  for (const auto& layer : m_layers) {
+  for (const auto &layer : m_layers) {
     const auto host = layer->get_parameters();
     const auto device = layer->gpu_parameters();
     for (size_t i = 0; i < device.size(); ++i) device[i]->synced(*host[i].first);
   }
 }
 
-bool Model::forward_pair(Model& first, Model& second, const Tensor& input, Tensor& first_output,
-                         Tensor& second_output) {
+bool Model::forward_pair(Model &first, Model &second, const Tensor &input, Tensor &first_output,
+                         Tensor &second_output) {
   namespace gpu = nnw::backend::gpu;
   first.m_last_forward_gpu = false;
   second.m_last_forward_gpu = false;
@@ -162,8 +162,8 @@ bool Model::forward_pair(Model& first, Model& second, const Tensor& input, Tenso
   if (first.m_layers.empty() || second.m_layers.empty()) return false;
   first.gpu_plan(sample_shape, batch, &a);
   second.gpu_plan(sample_shape, batch, &b);
-  auto capable = [&](Model& m) {
-    for (const auto& layer : m.m_layers)
+  auto capable = [&](Model &m) {
+    for (const auto &layer : m.m_layers)
       if (!layer->gpu_capable()) return false;
     return true;
   };
@@ -185,7 +185,7 @@ bool Model::forward_pair(Model& first, Model& second, const Tensor& input, Tenso
   if (!gpu::flush_downloads()) return false;
   first_output = std::move(ra);
   second_output = std::move(rb);
-  for (Model* m : {&first, &second}) {
+  for (Model *m : {&first, &second}) {
     m->m_last_forward_gpu = true;
     m->m_gpu_batch = batch;
     m->m_gpu_sample_shape = sample_shape;
@@ -193,7 +193,7 @@ bool Model::forward_pair(Model& first, Model& second, const Tensor& input, Tenso
   return true;
 }
 
-Tensor Model::forward(const Tensor& input) {
+Tensor Model::forward(const Tensor &input) {
   m_last_forward_gpu = false;
   {
     Tensor gpu_output;
@@ -201,7 +201,7 @@ Tensor Model::forward(const Tensor& input) {
   }
   sync_from_device();
   Tensor output = input;
-  for (const auto& layer : m_layers) output = layer->forward(output);
+  for (const auto &layer : m_layers) output = layer->forward(output);
   return output;
 }
 
@@ -214,7 +214,7 @@ nnw::backend::gpu::DeviceArray Model::backward_device(nnw::backend::gpu::DeviceA
   return grad;
 }
 
-Tensor Model::backward_gpu(const Tensor& grad_output, bool need_input_grad) {
+Tensor Model::backward_gpu(const Tensor &grad_output, bool need_input_grad) {
   namespace gpu = nnw::backend::gpu;
   if (grad_output.shape().empty() || grad_output.shape()[0] != m_gpu_batch)
     throw std::invalid_argument("Model::backward: gradient batch does not match the last forward");
@@ -233,7 +233,7 @@ Tensor Model::backward_gpu(const Tensor& grad_output, bool need_input_grad) {
   return input_grad;
 }
 
-Tensor Model::backward(const Tensor& grad_output, bool need_input_grad) {
+Tensor Model::backward(const Tensor &grad_output, bool need_input_grad) {
   if (m_last_forward_gpu) return backward_gpu(grad_output, need_input_grad);
   Tensor grad = grad_output;
   for (size_t i = m_layers.size(); i-- > 0;) {
@@ -243,34 +243,30 @@ Tensor Model::backward(const Tensor& grad_output, bool need_input_grad) {
 }
 
 void Model::update(float learning_rate) {
-  for (const auto& layer : m_layers) layer->update(learning_rate);
+  for (const auto &layer : m_layers) layer->update(learning_rate);
 }
 
 void Model::clear_state() {
-  for (const auto& layer : m_layers) layer->zero_grad();
+  for (const auto &layer : m_layers) layer->zero_grad();
 }
 
 void Model::reset_parameters() {
   m_last_forward_gpu = false;
-  for (const auto& layer : m_layers) layer->reset_parameters();
+  for (const auto &layer : m_layers) layer->reset_parameters();
 }
 
-std::vector<std::unique_ptr<Layer>>& Model::layers() {
-  return m_layers;
-}
+std::vector<std::unique_ptr<Layer>> &Model::layers() { return m_layers; }
 
-const std::vector<std::unique_ptr<Layer>>& Model::layers() const {
-  return m_layers;
-}
+const std::vector<std::unique_ptr<Layer>> &Model::layers() const { return m_layers; }
 
 ModelInfo Model::inspect() const {
   ModelInfo result;
-  for (const auto& layer : m_layers) {
+  for (const auto &layer : m_layers) {
     LayerInfo info;
     info.name = layer->info();
     info.description = layer->detailed_info();
     info.parameter_names = layer->parameter_names();
-    for (const auto& parameter : const_cast<Layer*>(layer.get())->get_parameters())
+    for (const auto &parameter : const_cast<Layer *>(layer.get())->get_parameters())
       if (parameter.first) info.parameter_count += parameter.first->numel();
     result.total_parameters += info.parameter_count;
     result.layers.push_back(std::move(info));
@@ -280,7 +276,7 @@ ModelInfo Model::inspect() const {
 
 ModelState Model::inspect_state() {
   ModelState result;
-  for (const auto& layer : m_layers) {
+  for (const auto &layer : m_layers) {
     layer->materialize_host_caches();
     LayerState state;
     state.info.name = layer->info();
@@ -292,7 +288,7 @@ ModelState Model::inspect_state() {
     state.output = layer->output_view();
     if (state.input.numel() != 0) state.input_stats = stats_for(state.input);
     if (state.output.numel() != 0) state.output_stats = stats_for(state.output);
-    for (const auto& parameter : layer->get_parameters()) {
+    for (const auto &parameter : layer->get_parameters()) {
       if (parameter.first) {
         state.info.parameter_count += parameter.first->numel();
         state.parameters.emplace_back(parameter.first->data(), parameter.first->shape(),
@@ -302,8 +298,7 @@ ModelState Model::inspect_state() {
       if (parameter.second)
         state.gradients.emplace_back(parameter.second->data(), parameter.second->shape(),
                                      parameter.second->numel());
-      if (parameter.second)
-        state.gradient_stats.push_back(stats_for(state.gradients.back()));
+      if (parameter.second) state.gradient_stats.push_back(stats_for(state.gradients.back()));
     }
     result.total_parameters += state.info.parameter_count;
     result.layers.push_back(std::move(state));

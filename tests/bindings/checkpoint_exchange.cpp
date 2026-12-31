@@ -12,8 +12,7 @@
 #include <string>
 
 int main(int argc, char **argv) {
-  if (argc != 3)
-    return 2;
+  if (argc != 3) return 2;
   try {
     const std::filesystem::path source(argv[1]), destination(argv[2]);
     std::filesystem::create_directories(destination);
@@ -25,8 +24,7 @@ int main(int argc, char **argv) {
       auto predictions = model.predict(inputs);
       std::unique_ptr<NN_Model, decltype(&nn_free_model)> c_model(nn_load_model(path.c_str()),
                                                                   nn_free_model);
-      if (!c_model)
-        throw std::runtime_error(nn_get_last_error());
+      if (!c_model) throw std::runtime_error(nn_get_last_error());
       float c_predictions[4]{};
       nn_predict(c_model.get(), inputs.data(), 4, 2, c_predictions, 1);
       std::ifstream expected(source / (name + "-predictions.txt"));
@@ -44,8 +42,7 @@ int main(int argc, char **argv) {
       predictions = model.predict(inputs);
       std::ofstream output(destination / (name + "-predictions.txt"));
       output << std::setprecision(9);
-      for (size_t i = 0; i < 4; ++i)
-        output << predictions.data()[i] << '\n';
+      for (size_t i = 0; i < 4; ++i) output << predictions.data()[i] << '\n';
     }
     auto cnn = nnw::Model::load((source / "cnn.nnw").string());
     nnw::Tensor pixels(std::vector<float>(72, 1.0f), {2, 1, 6, 6});
@@ -62,8 +59,7 @@ int main(int argc, char **argv) {
         rl_load_agent((source / "agent.nnw").string().c_str()), rl_free_agent);
     std::unique_ptr<RL_QTable, decltype(&rl_free_qtable)> table(
         rl_qtable_load((source / "table.nnw").string().c_str()), rl_free_qtable);
-    if (!agent || !table)
-      throw std::runtime_error(rl_get_last_error());
+    if (!agent || !table) throw std::runtime_error(rl_get_last_error());
     float values[6]{};
     if (!rl_export_agent_qtable(agent.get(), values, 6) || values[1] != 1 ||
         std::abs(rl_get_agent_epsilon(agent.get()) - 0.7) > 1e-6 ||

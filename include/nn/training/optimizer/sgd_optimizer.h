@@ -3,7 +3,7 @@
 
 class SGD : public Optimizer {
 public:
-  SGD(Model& model, float learning_rate);
+  SGD(Model &model, float learning_rate);
   void step() override;
   void zero_grad() override;
   bool runs_on_device() const override { return true; }
@@ -12,6 +12,6 @@ public:
   void set_learning_rate(float learning_rate) override { m_learning_rate = learning_rate; }
 
 private:
-  Model& m_model;
+  Model &m_model;
   float m_learning_rate;
 };

@@ -53,11 +53,9 @@ void write_bytes(const std::filesystem::path &path, const std::vector<char> &byt
 int check_round_trip(const std::filesystem::path &path, bool dense_output, bool pooling = false) {
   auto builder = nnw::sequential().input({1, 4, 5}).conv2d(3, 2, 3, nnw::Conv2DOptions{2, 2, 1, 1},
                                                            nnw::Activation::TANH);
-  if (pooling)
-    builder.max_pool2d(2, 2, 1, 1);
+  if (pooling) builder.max_pool2d(2, 2, 1, 1);
   builder.conv2d(2, 1, 1);
-  if (dense_output)
-    builder.flatten().dense(3, nnw::Activation::SIGMOID);
+  if (dense_output) builder.flatten().dense(3, nnw::Activation::SIGMOID);
   auto model = builder.build();
   initialize(model);
   Tensor input({2, 1, 4, 5});
@@ -87,8 +85,7 @@ int check_round_trip(const std::filesystem::path &path, bool dense_output, bool 
   restored.compile(nnw::AdamW{0.01f}, nnw::MSE{}, nnw::FitOptions{30, 2, false});
   restored.fit(input, target);
   const float loss_after = loss.forward(restored.predict(input), target);
-  if (!std::isfinite(loss_after) || loss_after >= loss_before)
-    ++failures;
+  if (!std::isfinite(loss_after) || loss_after >= loss_before) ++failures;
   return failures;
 }
 
@@ -106,8 +103,7 @@ int check_legacy_file(const std::filesystem::path &path) {
     write_value<uint64_t>(out, 1); // output units
     write_value<int32_t>(out, 0);  // linear activation
     write_value<uint64_t>(out, 3); // weights + bias
-    for (float value : {0.2f, -0.4f, 0.3f})
-      write_value<float>(out, value);
+    for (float value : {0.2f, -0.4f, 0.3f}) write_value<float>(out, value);
   }
   auto model = nnw::Model::load(path.string());
   const Tensor input(std::vector<float>{1, 2}, {1, 2});

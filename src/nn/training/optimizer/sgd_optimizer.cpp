@@ -1,7 +1,7 @@
 #include "nn/training/optimizer/sgd_optimizer.h"
 #include <stdexcept>
 
-SGD::SGD(Model& model, float learning_rate): m_model(model), m_learning_rate(learning_rate) {}
+SGD::SGD(Model &model, float learning_rate) : m_model(model), m_learning_rate(learning_rate) {}
 
 void SGD::step() {
   // Update model parameters using SGD
@@ -14,10 +14,10 @@ void SGD::zero_grad() {
 }
 
 void SGD::step_on_device() {
-  std::vector<GpuParameter*> parameters;
+  std::vector<GpuParameter *> parameters;
   std::vector<nnw::backend::gpu::TrainedArray> arrays;
-  for (const auto& layer : m_model.layers())
-    for (GpuParameter* parameter : layer->gpu_parameters()) {
+  for (const auto &layer : m_model.layers())
+    for (GpuParameter *parameter : layer->gpu_parameters()) {
       parameters.push_back(parameter);
       arrays.push_back({parameter->value, parameter->gradient, {}, {}});
     }

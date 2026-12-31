@@ -2,10 +2,10 @@
 
 #include "nn/tensor_view.h"
 #include <cstddef>
-#include <string>
-#include <vector>
 #include <functional>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 struct TensorStats {
   std::size_t count = 0;
@@ -39,8 +39,8 @@ struct LayerState {
   std::vector<TensorStats> gradient_stats;
   TensorStats input_stats;
   TensorStats output_stats;
-  const TensorView& parameter(const std::string& name) const;
-  const TensorView& gradient(const std::string& name) const;
+  const TensorView &parameter(const std::string &name) const;
+  const TensorView &gradient(const std::string &name) const;
 };
 
 struct ModelState {
@@ -55,4 +55,4 @@ struct TrainingUpdate {
   ModelState state;
 };
 
-using TrainingUpdateCallback = std::function<void(const TrainingUpdate&)>;
+using TrainingUpdateCallback = std::function<void(const TrainingUpdate &)>;

@@ -8,7 +8,7 @@ namespace {
 // in memory, and more than two gain almost nothing.
 constexpr size_t kMaxQueuedBatches = 2;
 
-void require_samples(const std::vector<size_t>& inputs, const std::vector<size_t>& targets) {
+void require_samples(const std::vector<size_t> &inputs, const std::vector<size_t> &targets) {
   if (inputs.empty() || targets.empty() || inputs[0] == 0)
     throw std::invalid_argument("Training dataset cannot be empty");
   if (inputs[0] != targets[0])
@@ -16,7 +16,7 @@ void require_samples(const std::vector<size_t>& inputs, const std::vector<size_t
 }
 
 // Copies the selected samples one after the other.
-void gather(const float* data, size_t stride, const size_t* indices, size_t count, float* out) {
+void gather(const float *data, size_t stride, const size_t *indices, size_t count, float *out) {
   for (size_t i = 0; i < count; ++i)
     std::copy_n(data + indices[i] * stride, stride, out + i * stride);
 }
@@ -28,20 +28,20 @@ size_t Trainer::Samples::stride() const {
   return values;
 }
 
-Trainer::Trainer(Model* model, Loss* loss, Optimizer* optimizer, const TrainerConfig& config)
-  : m_model(model), m_loss(loss), m_optimizer(optimizer), m_config(config), m_rng(std::random_device{}()) {}
+Trainer::Trainer(Model *model, Loss *loss, Optimizer *optimizer, const TrainerConfig &config)
+    : m_model(model), m_loss(loss), m_optimizer(optimizer), m_config(config),
+      m_rng(std::random_device{}()) {}
 
 Trainer::~Trainer() = default;
 
-float Trainer::train_batch(const Tensor& inputs, const Tensor& targets) {
+float Trainer::train_batch(const Tensor &inputs, const Tensor &targets) {
   if (inputs.shape().empty() || targets.shape().empty())
     throw std::invalid_argument("Batched inputs and targets must have a batch dimension");
   if (inputs.numel() == 0 || targets.numel() == 0)
     throw std::invalid_argument("Batched inputs and targets cannot be empty");
   if (inputs.shape()[0] != targets.shape()[0])
     throw std::invalid_argument("Batched inputs and targets must have the same batch size");
-  if (inputs.shape()[0] == 0)
-    throw std::invalid_argument("Batch size must be greater than zero");
+  if (inputs.shape()[0] == 0) throw std::invalid_argument("Batch size must be greater than zero");
 
   float loss_value;
   if (step_on_device(inputs.data(), inputs.shape(), targets.data(), targets.shape())) {
@@ -54,7 +54,7 @@ float Trainer::train_batch(const Tensor& inputs, const Tensor& targets) {
   return loss_value;
 }
 
-float Trainer::step_on_host(const Tensor& inputs, const Tensor& targets) {
+float Trainer::step_on_host(const Tensor &inputs, const Tensor &targets) {
   m_model->sync_from_device();
   m_optimizer->zero_grad();
   // Forward pass
@@ -69,8 +69,8 @@ float Trainer::step_on_host(const Tensor& inputs, const Tensor& targets) {
   return loss_value;
 }
 
-bool Trainer::step_on_device(const float* inputs, const std::vector<size_t>& input_shape,
-                             const float* targets, const std::vector<size_t>& target_shape) {
+bool Trainer::step_on_device(const float *inputs, const std::vector<size_t> &input_shape,
+                             const float *targets, const std::vector<size_t> &target_shape) {
   namespace gpu = nnw::backend::gpu;
   if (!gpu::enabled() || !m_loss->runs_on_device() || !m_optimizer->runs_on_device() ||
       input_shape.size() < 2)
@@ -80,7 +80,7 @@ bool Trainer::step_on_device(const float* inputs, const std::vector<size_t>& inp
   std::vector<size_t> output_shape;
   try {
     output_shape = m_model->infer_output_shape(sample_shape);
-  } catch (const std::exception&) {
+  } catch (const std::exception &) {
     return false; // the CPU path reports the shape error
   }
   output_shape.insert(output_shape.begin(), batch);
@@ -103,7 +103,7 @@ float Trainer::collect_losses() {
   const std::vector<QueuedLoss> queued = std::move(m_queued);
   m_queued.clear();
   std::vector<std::vector<float>> sums;
-  for (const QueuedLoss& loss : queued) sums.emplace_back(loss.partial_sums.size());
+  for (const QueuedLoss &loss : queued) sums.emplace_back(loss.partial_sums.size());
   for (size_t i = 0; i < queued.size(); ++i)
     gpu::schedule_download(queued[i].partial_sums, sums[i].data(), sums[i].size());
   if (!gpu::flush_downloads()) throw std::runtime_error("Trainer: GPU readback failed");
@@ -137,24 +137,22 @@ void Trainer::on_update(TrainingUpdateCallback callback) {
   m_update_callback = std::move(callback);
 }
 
-void Trainer::train(const Tensor& inputs, const Tensor& targets) {
-  train_epochs(inputs, targets);
-}
+void Trainer::train(const Tensor &inputs, const Tensor &targets) { train_epochs(inputs, targets); }
 
-float Trainer::train_epochs(const Tensor& inputs, const Tensor& targets) {
+float Trainer::train_epochs(const Tensor &inputs, const Tensor &targets) {
   return train_epochs(inputs.data(), inputs.shape(), targets.data(), targets.shape());
 }
 
-float Trainer::train_epochs(const float* inputs, const std::vector<size_t>& input_shape,
-                            const float* targets, const std::vector<size_t>& target_shape) {
+float Trainer::train_epochs(const float *inputs, const std::vector<size_t> &input_shape,
+                            const float *targets, const std::vector<size_t> &target_shape) {
   return run_epochs({inputs, input_shape}, {targets, target_shape}, m_config.epochs);
 }
 
-float Trainer::train_epoch(const Tensor& inputs, const Tensor& targets) {
+float Trainer::train_epoch(const Tensor &inputs, const Tensor &targets) {
   return run_epochs({inputs.data(), inputs.shape()}, {targets.data(), targets.shape()}, 1);
 }
 
-float Trainer::run_epochs(const Samples& inputs, const Samples& targets, size_t epochs) {
+float Trainer::run_epochs(const Samples &inputs, const Samples &targets, size_t epochs) {
   float final_loss = 0.0f;
   try {
     for (size_t epoch = 0; epoch < epochs; ++epoch) {
@@ -166,7 +164,7 @@ float Trainer::run_epochs(const Samples& inputs, const Samples& targets, size_t 
     m_queued.clear();
     try {
       finish();
-    } catch (const std::exception&) {
+    } catch (const std::exception &) {
     }
     throw;
   }
@@ -174,7 +172,7 @@ float Trainer::run_epochs(const Samples& inputs, const Samples& targets, size_t 
   return final_loss;
 }
 
-float Trainer::run_epoch(const Samples& inputs, const Samples& targets) {
+float Trainer::run_epoch(const Samples &inputs, const Samples &targets) {
   require_samples(inputs.shape, targets.shape);
   const size_t input_stride = inputs.stride();
   const size_t target_stride = targets.stride();
@@ -198,8 +196,8 @@ float Trainer::run_epoch(const Samples& inputs, const Samples& targets) {
     input_shape[0] = target_shape[0] = count;
 
     // The order inside a batch does not matter, so a batch with every sample is used in place.
-    const float* batch_inputs = inputs.data;
-    const float* batch_targets = targets.data;
+    const float *batch_inputs = inputs.data;
+    const float *batch_targets = targets.data;
     if (num_batches > 1) {
       m_batch_inputs.resize(count * input_stride);
       m_batch_targets.resize(count * target_stride);

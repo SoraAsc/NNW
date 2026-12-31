@@ -1,10 +1,10 @@
 #include "api_nn.h"
 
 #include "nn/backend/gpu_backend.h"
-#include "nn/layers/dense_layer.h"
 #include "nn/layers/conv2d_layer.h"
-#include "nn/layers/max_pool2d_layer.h"
+#include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/max_pool2d_layer.h"
 #include "nn/loss/binary_cross_entropy_loss.h"
 #include "nn/loss/mse_loss.h"
 #include "nn/model.h"
@@ -75,15 +75,13 @@ NN_Model *nn_create_model(size_t input_dim) {
 }
 
 namespace {
-size_t feature_count(const std::vector<size_t>& shape) {
-  return Tensor(shape).numel();
-}
-std::vector<size_t> batch_shape(const NN_Model& model, size_t batch) {
+size_t feature_count(const std::vector<size_t> &shape) { return Tensor(shape).numel(); }
+std::vector<size_t> batch_shape(const NN_Model &model, size_t batch) {
   auto shape = model.input_shape;
   shape.insert(shape.begin(), batch);
   return shape;
 }
-void append_layer(NN_Model* model, std::unique_ptr<Layer> layer) {
+void append_layer(NN_Model *model, std::unique_ptr<Layer> layer) {
   if (!model) throw std::invalid_argument("Model is null");
   auto shape = model->impl.infer_output_shape(model->input_shape);
   auto output = layer->infer_output_shape(shape);
@@ -93,8 +91,7 @@ void append_layer(NN_Model* model, std::unique_ptr<Layer> layer) {
 }
 int compute_buffer_stats(const float *values, size_t count, float *min_value, float *max_value,
                          float *mean, float *stddev) {
-  if (!values || count == 0 || !min_value || !max_value || !mean || !stddev)
-    return 0;
+  if (!values || count == 0 || !min_value || !max_value || !mean || !stddev) return 0;
   float lo = values[0];
   float hi = values[0];
   float sum = 0.0f;
@@ -116,8 +113,8 @@ int compute_buffer_stats(const float *values, size_t count, float *min_value, fl
   *stddev = std::sqrt(squared / static_cast<float>(count));
   return 1;
 }
-}
-NN_Model* nn_create_model_with_shape(const size_t* shape, size_t rank) {
+} // namespace
+NN_Model *nn_create_model_with_shape(const size_t *shape, size_t rank) {
   nn_clear_last_error();
   try {
     if (!shape || (rank != 1 && rank != 3))
@@ -129,31 +126,45 @@ NN_Model* nn_create_model_with_shape(const size_t* shape, size_t rank) {
     model->input_dim = feature_count(dimensions);
     model->input_shape = dimensions;
     return model.release();
-  } catch (const std::exception& e) { set_error(e.what()); return nullptr; }
+  } catch (const std::exception &e) {
+    set_error(e.what());
+    return nullptr;
+  }
 }
-void nn_add_conv2d(NN_Model* model, size_t filters, size_t kh, size_t kw,
-                   size_t sh, size_t sw, size_t ph, size_t pw, NNW_Activation act) {
+void nn_add_conv2d(NN_Model *model, size_t filters, size_t kh, size_t kw, size_t sh, size_t sw,
+                   size_t ph, size_t pw, NNW_Activation act) {
   nn_clear_last_error();
   try {
     if (!model) throw std::invalid_argument("Model is null");
     const auto shape = model->impl.infer_output_shape(model->input_shape);
     if (shape.size() != 3) throw std::invalid_argument("Conv2D requires spatial input");
     nnw::Conv2DOptions options;
-    options.stride_height = sh; options.stride_width = sw;
-    options.padding_height = ph; options.padding_width = pw;
-    append_layer(model, std::make_unique<Conv2DLayer>(shape[0], filters, kh, kw,
-        options, activation_type_from_code(static_cast<int>(act))));
-  } catch (const std::exception& e) { set_error(e.what()); }
+    options.stride_height = sh;
+    options.stride_width = sw;
+    options.padding_height = ph;
+    options.padding_width = pw;
+    append_layer(model,
+                 std::make_unique<Conv2DLayer>(shape[0], filters, kh, kw, options,
+                                               activation_type_from_code(static_cast<int>(act))));
+  } catch (const std::exception &e) {
+    set_error(e.what());
+  }
 }
-void nn_add_max_pool2d(NN_Model* model, size_t kh, size_t kw, size_t sh, size_t sw) {
+void nn_add_max_pool2d(NN_Model *model, size_t kh, size_t kw, size_t sh, size_t sw) {
   nn_clear_last_error();
-  try { append_layer(model, std::make_unique<MaxPool2DLayer>(kh, kw, sh, sw)); }
-  catch (const std::exception& e) { set_error(e.what()); }
+  try {
+    append_layer(model, std::make_unique<MaxPool2DLayer>(kh, kw, sh, sw));
+  } catch (const std::exception &e) {
+    set_error(e.what());
+  }
 }
-void nn_add_flatten(NN_Model* model) {
+void nn_add_flatten(NN_Model *model) {
   nn_clear_last_error();
-  try { append_layer(model, std::make_unique<FlattenLayer>()); }
-  catch (const std::exception& e) { set_error(e.what()); }
+  try {
+    append_layer(model, std::make_unique<FlattenLayer>());
+  } catch (const std::exception &e) {
+    set_error(e.what());
+  }
 }
 
 void nn_free_model(NN_Model *model) { delete model; }
@@ -176,8 +187,7 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
     return;
   }
   size_t in = model->output_dim;
-  if (model->impl.layers().empty())
-    in = model->input_dim;
+  if (model->impl.layers().empty()) in = model->input_dim;
   try {
     append_layer(model, std::make_unique<DenseLayer>(in, units, a));
     model->output_dim = units;
@@ -189,10 +199,8 @@ void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act) {
 int nn_gpu_init(void) { return nnw::backend::gpu::available() ? 1 : 0; }
 void nn_gpu_set_blocking(int allowed) { nnw::backend::gpu::set_blocking_allowed(allowed != 0); }
 void nn_materialize(NN_Model *model) {
-  if (!model)
-    return;
-  for (const auto &layer : model->impl.layers())
-    layer->materialize_host_caches();
+  if (!model) return;
+  for (const auto &layer : model->impl.layers()) layer->materialize_host_caches();
 }
 int nn_gpu_available(void) { return nnw::backend::gpu::available() ? 1 : 0; }
 int nn_gpu_enabled(void) { return nnw::backend::gpu::enabled() ? 1 : 0; }
@@ -216,21 +224,18 @@ size_t nn_get_output_dim(const NN_Model *model) { return model ? model->output_d
 size_t nn_get_layer_count(const NN_Model *model) { return model ? model->impl.layers().size() : 0; }
 
 size_t nn_get_layer_parameter_count(const NN_Model *model, size_t layer_index) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   size_t count = 0;
   Layer *layer = model->impl.layers()[layer_index].get();
   for (const auto &[parameter, gradient] : layer->get_parameters()) {
     (void)gradient;
-    if (parameter)
-      count += parameter->numel();
+    if (parameter) count += parameter->numel();
   }
   return count;
 }
 
 size_t nn_get_layer_tensor_count(const NN_Model *model, size_t layer_index) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   return model->impl.layers()[layer_index]->get_parameters().size();
 }
 
@@ -245,58 +250,47 @@ static size_t copy_inspection_name(const std::string &name, char *out, size_t ca
 }
 
 size_t nn_get_layer_name(const NN_Model *model, size_t layer_index, char *out, size_t capacity) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   return copy_inspection_name(model->impl.layers()[layer_index]->info(), out, capacity);
 }
 
 size_t nn_get_layer_description(const NN_Model *model, size_t layer_index, char *out,
                                 size_t capacity) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   return copy_inspection_name(model->impl.layers()[layer_index]->detailed_info(), out, capacity);
 }
 
 size_t nn_get_layer_parameter_name(const NN_Model *model, size_t layer_index,
                                    size_t parameter_index, char *out, size_t capacity) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   const auto names = model->impl.layers()[layer_index]->parameter_names();
-  if (parameter_index >= names.size())
-    return 0;
+  if (parameter_index >= names.size()) return 0;
   return copy_inspection_name(names[parameter_index], out, capacity);
 }
 
 size_t nn_get_layer_gradient_name(const NN_Model *model, size_t layer_index, size_t gradient_index,
                                   char *out, size_t capacity) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return 0;
+  if (!model || layer_index >= model->impl.layers().size()) return 0;
   const auto names = model->impl.layers()[layer_index]->parameter_names();
-  if (gradient_index >= names.size())
-    return 0;
+  if (gradient_index >= names.size()) return 0;
   return copy_inspection_name(names[gradient_index], out, capacity);
 }
 
 static const Tensor *get_layer_tensor(const NN_Model *model, size_t layer_index,
                                       size_t parameter_index, bool gradient) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return nullptr;
+  if (!model || layer_index >= model->impl.layers().size()) return nullptr;
   const auto &layer_ptr = model->impl.layers()[layer_index];
   Layer *layer = layer_ptr.get();
   const auto parameters = layer->get_parameters();
-  if (parameter_index >= parameters.size())
-    return nullptr;
+  if (parameter_index >= parameters.size()) return nullptr;
   return gradient ? parameters[parameter_index].second : parameters[parameter_index].first;
 }
 
 static const float *copy_tensor_metadata(const Tensor *tensor, size_t *count, size_t *shape,
                                          size_t shape_capacity, size_t *rank) {
-  if (!tensor)
-    return nullptr;
-  if (count)
-    *count = tensor->numel();
-  if (rank)
-    *rank = tensor->shape().size();
+  if (!tensor) return nullptr;
+  if (count) *count = tensor->numel();
+  if (rank) *rank = tensor->shape().size();
   if (shape && shape_capacity > 0) {
     const size_t copied = std::min(shape_capacity, tensor->shape().size());
     std::copy_n(tensor->shape().begin(), copied, shape);
@@ -321,22 +315,19 @@ const float *nn_get_layer_gradient_data(const NN_Model *model, size_t layer_inde
 int nn_get_layer_parameter_stats(const NN_Model *model, size_t layer_index, size_t parameter_index,
                                  float *min_value, float *max_value, float *mean, float *stddev) {
   const Tensor *tensor = get_layer_tensor(model, layer_index, parameter_index, false);
-  if (!tensor)
-    return 0;
+  if (!tensor) return 0;
   return compute_buffer_stats(tensor->data(), tensor->numel(), min_value, max_value, mean, stddev);
 }
 
 int nn_get_layer_gradient_stats(const NN_Model *model, size_t layer_index, size_t gradient_index,
                                 float *min_value, float *max_value, float *mean, float *stddev) {
   const Tensor *tensor = get_layer_tensor(model, layer_index, gradient_index, true);
-  if (!tensor)
-    return 0;
+  if (!tensor) return 0;
   return compute_buffer_stats(tensor->data(), tensor->numel(), min_value, max_value, mean, stddev);
 }
 
 static const TensorView *get_layer_view(const NN_Model *model, size_t layer_index, bool output) {
-  if (!model || layer_index >= model->impl.layers().size())
-    return nullptr;
+  if (!model || layer_index >= model->impl.layers().size()) return nullptr;
   Layer *layer = model->impl.layers()[layer_index].get();
   layer->materialize_host_caches();
   static thread_local TensorView view;
@@ -346,12 +337,9 @@ static const TensorView *get_layer_view(const NN_Model *model, size_t layer_inde
 
 static const float *copy_view_metadata(const TensorView *view, size_t *count, size_t *shape,
                                        size_t shape_capacity, size_t *rank) {
-  if (!view || !view->data())
-    return nullptr;
-  if (count)
-    *count = view->numel();
-  if (rank)
-    *rank = view->shape().size();
+  if (!view || !view->data()) return nullptr;
+  if (count) *count = view->numel();
+  if (rank) *rank = view->shape().size();
   if (shape && shape_capacity > 0) {
     const size_t copied = std::min(shape_capacity, view->shape().size());
     std::copy_n(view->shape().begin(), copied, shape);
@@ -374,8 +362,7 @@ const float *nn_get_layer_output_data(const NN_Model *model, size_t layer_index,
 static int copy_view_stats(const NN_Model *model, size_t layer_index, bool output, float *min_value,
                            float *max_value, float *mean, float *stddev) {
   const TensorView *view = get_layer_view(model, layer_index, output);
-  if (!view || !view->data())
-    return 0;
+  if (!view || !view->data()) return 0;
   return compute_buffer_stats(view->data(), view->numel(), min_value, max_value, mean, stddev);
 }
 
@@ -390,30 +377,26 @@ int nn_get_layer_output_stats(const NN_Model *model, size_t layer_index, float *
 }
 
 size_t nn_get_parameter_count(const NN_Model *model) {
-  if (!model)
-    return 0;
+  if (!model) return 0;
   size_t count = 0;
   for (const auto &layer_ptr : const_cast<Model &>(model->impl).layers()) {
     Layer *layer = layer_ptr.get();
     for (const auto &[parameter, gradient] : layer->get_parameters()) {
       (void)gradient;
-      if (parameter)
-        count += parameter->numel();
+      if (parameter) count += parameter->numel();
     }
   }
   return count;
 }
 
 int nn_export_parameters(const NN_Model *model, float *out, size_t count) {
-  if (!model || !out || count != nn_get_parameter_count(model))
-    return 0;
+  if (!model || !out || count != nn_get_parameter_count(model)) return 0;
   size_t offset = 0;
   for (const auto &layer_ptr : const_cast<Model &>(model->impl).layers()) {
     Layer *layer = layer_ptr.get();
     for (const auto &[parameter, gradient] : layer->get_parameters()) {
       (void)gradient;
-      if (!parameter)
-        continue;
+      if (!parameter) continue;
       std::copy(parameter->data(), parameter->data() + parameter->numel(), out + offset);
       offset += parameter->numel();
     }
@@ -422,15 +405,13 @@ int nn_export_parameters(const NN_Model *model, float *out, size_t count) {
 }
 
 int nn_import_parameters(NN_Model *model, const float *data, size_t count) {
-  if (!model || !data || count != nn_get_parameter_count(model))
-    return 0;
+  if (!model || !data || count != nn_get_parameter_count(model)) return 0;
   size_t offset = 0;
   for (const auto &layer_ptr : model->impl.layers()) {
     Layer *layer = layer_ptr.get();
     for (const auto &[parameter, gradient] : layer->get_parameters()) {
       (void)gradient;
-      if (!parameter)
-        continue;
+      if (!parameter) continue;
       std::copy(data + offset, data + offset + parameter->numel(), parameter->data());
       offset += parameter->numel();
     }
@@ -439,8 +420,7 @@ int nn_import_parameters(NN_Model *model, const float *data, size_t count) {
 }
 
 void nn_reset_parameters(NN_Model *model) {
-  if (model)
-    model->impl.reset_parameters();
+  if (model) model->impl.reset_parameters();
 }
 
 int nn_save_model(const NN_Model *model, const char *path) {
@@ -471,7 +451,8 @@ NN_Model *nn_load_model(const char *path) {
     auto model = std::make_unique<NN_Model>();
     model->input_shape = shape;
     model->input_dim = feature_count(shape);
-    model->output_dim = native->layers().empty() ? 0 : feature_count(native->infer_output_shape(shape));
+    model->output_dim =
+        native->layers().empty() ? 0 : feature_count(native->infer_output_shape(shape));
     model->impl = std::move(*native);
     return model.release();
   } catch (const std::exception &e) {
@@ -522,8 +503,7 @@ NN_Trainer *nn_create_trainer(NN_Model *model, NNW_Optimizer opt, NNW_Loss loss,
 void nn_free_trainer(NN_Trainer *trainer) { delete trainer; }
 
 void nn_trainer_set_callback(NN_Trainer *trainer, NN_TrainCallback callback, void *user_data) {
-  if (!trainer || !trainer->impl)
-    return;
+  if (!trainer || !trainer->impl) return;
   trainer->callback = callback;
   trainer->callback_user_data = user_data;
   trainer->impl->on_update([trainer](const TrainingUpdate &update) {

@@ -6,10 +6,10 @@
 
 static constexpr float EPS_TOL = 1e-6f;
 
-EpsilonGreedyPolicy::EpsilonGreedyPolicy(float epsilon)
-  : m_epsilon(epsilon) {}
+EpsilonGreedyPolicy::EpsilonGreedyPolicy(float epsilon) : m_epsilon(epsilon) {}
 
-std::size_t EpsilonGreedyPolicy::select_action(const float* q_values, std::size_t num_actions, bool training) {
+std::size_t EpsilonGreedyPolicy::select_action(const float *q_values, std::size_t num_actions,
+                                               bool training) {
   if (!training) {
     std::size_t best_action = 0;
     float best_value = q_values[0];

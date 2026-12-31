@@ -39,8 +39,7 @@ template <typename Value> void write(std::ostream &out, Value value) {
 template <typename Value> Value read(std::istream &in) {
   Value value{};
   in.read(reinterpret_cast<char *>(&value), sizeof(value));
-  if (!in)
-    throw std::runtime_error("Truncated NNW model file");
+  if (!in) throw std::runtime_error("Truncated NNW model file");
   return value;
 }
 
@@ -68,8 +67,7 @@ uint64_t add_parameters(uint64_t current, size_t units, size_t fan_in) {
 
 bool is_dense_only(const Model &model) {
   for (const auto &layer : model.layers())
-    if (!dynamic_cast<const DenseLayer *>(layer.get()))
-      return false;
+    if (!dynamic_cast<const DenseLayer *>(layer.get())) return false;
   return true;
 }
 
@@ -88,23 +86,20 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
 
   const bool legacy = input_shape.size() == 1 && is_dense_only(model);
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  if (!out)
-    throw std::runtime_error("Could not open model file for writing");
+  if (!out) throw std::runtime_error("Could not open model file for writing");
   out.write(legacy ? dense_magic : mixed_magic, sizeof(dense_magic));
   if (legacy) {
     write<uint64_t>(out, input_shape[0]);
   } else {
     write<uint64_t>(out, input_shape.size());
-    for (size_t dimension : input_shape)
-      write<uint64_t>(out, dimension);
+    for (size_t dimension : input_shape) write<uint64_t>(out, dimension);
   }
   write<uint64_t>(out, model.layers().size());
 
   std::vector<float> values;
   for (const auto &layer : model.layers()) {
     if (const auto *dense = dynamic_cast<const DenseLayer *>(layer.get())) {
-      if (!legacy)
-        write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Dense));
+      if (!legacy) write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Dense));
       write<uint64_t>(out, dense->output_features());
       write<int32_t>(out, static_cast<int32_t>(dense->activation_kind()));
     } else if (const auto *conv = dynamic_cast<const Conv2DLayer *>(layer.get())) {
@@ -132,14 +127,12 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
   }
   write<uint64_t>(out, values.size());
   out.write(reinterpret_cast<const char *>(values.data()), values.size() * sizeof(float));
-  if (!out)
-    throw std::runtime_error("Could not write model file");
+  if (!out) throw std::runtime_error("Could not write model file");
 }
 
 std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_shape) {
   std::ifstream in(path, std::ios::binary);
-  if (!in)
-    throw std::runtime_error("Could not open model file for reading");
+  if (!in) throw std::runtime_error("Could not open model file for reading");
   char header[8]{};
   in.read(header, sizeof(header));
   const bool legacy = std::memcmp(header, dense_magic, sizeof(header)) == 0;
@@ -150,13 +143,11 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
   if (rank == 0 || rank > max_rank)
     throw std::runtime_error("Invalid input rank in NNW model file");
   std::vector<size_t> shape(rank);
-  for (size_t &dimension : shape)
-    dimension = read_size(in);
+  for (size_t &dimension : shape) dimension = read_size(in);
   feature_count(shape);
   const auto original_shape = shape;
   const uint64_t layers = read<uint64_t>(in);
-  if (layers > max_layers)
-    throw std::runtime_error("Too many layers in NNW model file");
+  if (layers > max_layers) throw std::runtime_error("Too many layers in NNW model file");
 
   std::vector<LayerSpec> specs;
   uint64_t expected_count = 0;
@@ -242,8 +233,7 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
   for (const auto &layer : model->layers()) {
     for (const auto &[parameter, gradient] : layer->get_parameters()) {
       in.read(reinterpret_cast<char *>(parameter->data()), parameter->numel() * sizeof(float));
-      if (!in)
-        throw std::runtime_error("Could not read model parameters");
+      if (!in) throw std::runtime_error("Could not read model parameters");
     }
   }
   input_shape = original_shape;

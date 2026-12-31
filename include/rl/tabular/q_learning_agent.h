@@ -8,26 +8,24 @@
 
 class QLearningAgent {
 public:
-  QLearningAgent(size_t states_num, 
-                 size_t actions_num,
-                 float learning_rate = 0.1f,
+  QLearningAgent(size_t states_num, size_t actions_num, float learning_rate = 0.1f,
                  float discount_factor = 0.99f);
-  
+
   ~QLearningAgent() = default;
-  
+
   size_t choose_action(size_t state) const;
-  
+
   void update(size_t state, size_t action, float reward, size_t next_state, bool done = false);
 
   // Training / evaluation mode: when in evaluation (training=false), update() is a no-op
   void set_training(bool training) { m_training = training; }
   bool is_training() const { return m_training; }
-  
+
   // Getters
   float get_learning_rate() const { return m_learning_rate; }
   float get_discount_factor() const { return m_discount_factor; }
-  QTable* get_qtable() { return m_q_table.get(); }
-  const QTable* get_qtable() const { return m_q_table.get(); }
+  QTable *get_qtable() { return m_q_table.get(); }
+  const QTable *get_qtable() const { return m_q_table.get(); }
 
   // Reward clipping / normalization
   void set_reward_clip(bool enabled, float min_val, float max_val);
@@ -40,7 +38,7 @@ public:
   // Episode length telemetry
   size_t get_last_episode_length() const;
   double get_average_episode_length() const;
-  
+
   // Setters
   void set_learning_rate(float lr) { m_learning_rate = lr; }
   void set_discount_factor(float gamma) { m_discount_factor = gamma; }
@@ -74,7 +72,7 @@ private:
   float m_reward_normalize_scale = 1.0f;
 
   TabularRlTelemetry m_telemetry;
-  
+
   float get_max_qvalue(size_t state) const;
   void notify_step_reward(float reward);
 };

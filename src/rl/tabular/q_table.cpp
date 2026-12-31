@@ -9,8 +9,7 @@
 #include <string>
 
 QTable::QTable(const size_t states_num, const size_t actions_num) {
-  if (states_num <= 0 || actions_num <= 0)
-    throw std::invalid_argument("Invalid Size");
+  if (states_num <= 0 || actions_num <= 0) throw std::invalid_argument("Invalid Size");
 
   this->states_num = states_num;
   this->actions_num = actions_num;
@@ -19,8 +18,7 @@ QTable::QTable(const size_t states_num, const size_t actions_num) {
 
 bool QTable::save(const std::string &path) const {
   std::ofstream ofs(path, std::ios::binary);
-  if (!ofs)
-    return false;
+  if (!ofs) return false;
 
   // simple header: magic + states + actions
   const char magic[] = "QTABLEV1";
@@ -40,36 +38,31 @@ bool QTable::save(const std::string &path) const {
 
 bool QTable::load(const std::string &path) {
   std::ifstream ifs(path, std::ios::binary);
-  if (!ifs)
-    return false;
+  if (!ifs) return false;
 
   const char expected[] = "QTABLEV1";
   const size_t expected_len = std::strlen(expected);
   std::string read_magic(expected_len, '\0');
   ifs.read(&read_magic[0], expected_len);
-  if (read_magic != expected)
-    return false;
+  if (read_magic != expected) return false;
 
   uint64_t s = 0, a = 0;
   ifs.read(reinterpret_cast<char *>(&s), sizeof(s));
   ifs.read(reinterpret_cast<char *>(&a), sizeof(a));
 
   const uint64_t max_values = std::numeric_limits<size_t>::max() / sizeof(float);
-  if (!ifs || s == 0 || a == 0 || a > max_values || s > max_values / a)
-    return false;
+  if (!ifs || s == 0 || a == 0 || a > max_values || s > max_values / a) return false;
 
   const auto data_start = ifs.tellg();
   ifs.seekg(0, std::ios::end);
-  if (ifs.tellg() - data_start != static_cast<std::streamoff>(s * a * sizeof(float)))
-    return false;
+  if (ifs.tellg() - data_start != static_cast<std::streamoff>(s * a * sizeof(float))) return false;
   ifs.seekg(data_start);
 
   size_t new_states = static_cast<size_t>(s);
   size_t new_actions = static_cast<size_t>(a);
   std::vector<float> data(new_states * new_actions);
   ifs.read(reinterpret_cast<char *>(data.data()), data.size() * sizeof(float));
-  if (!ifs)
-    return false;
+  if (!ifs) return false;
 
   // commit
   states_num = new_states;

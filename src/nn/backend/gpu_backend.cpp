@@ -247,12 +247,9 @@ public:
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(encoder);
 
-    for (WGPUBindGroup bind_group : bind_groups)
-      wgpuBindGroupRelease(bind_group);
-    for (WGPUBindGroupLayout layout : layouts)
-      wgpuBindGroupLayoutRelease(layout);
-    for (WGPUBuffer uniform : uniforms)
-      release(uniform);
+    for (WGPUBindGroup bind_group : bind_groups) wgpuBindGroupRelease(bind_group);
+    for (WGPUBindGroupLayout layout : layouts) wgpuBindGroupLayoutRelease(layout);
+    for (WGPUBuffer uniform : uniforms) release(uniform);
     return true;
   }
 
@@ -272,8 +269,7 @@ public:
   // of them and copies the data to the host destinations.
   bool flush() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (pending_downloads.empty())
-      return true;
+    if (pending_downloads.empty()) return true;
 
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     std::vector<WGPUBuffer> staging;
@@ -291,8 +287,7 @@ public:
     std::vector<Slot<WGPUMapAsyncStatus>> mapped(pending_downloads.size());
     for (size_t i = 0; i < pending_downloads.size(); ++i)
       map_for_read(staging[i], padded(pending_downloads[i].bytes), mapped[i]);
-    for (size_t i = 0; i < pending_downloads.size(); ++i)
-      wait(mapped[i].future);
+    for (size_t i = 0; i < pending_downloads.size(); ++i) wait(mapped[i].future);
 
     bool success = true;
     for (size_t i = 0; i < pending_downloads.size(); ++i) {
@@ -305,8 +300,7 @@ public:
       std::memcpy(pending_downloads[i].destination, data, pending_downloads[i].bytes);
       wgpuBufferUnmap(staging[i]);
     }
-    for (WGPUBuffer buffer : staging)
-      release(buffer);
+    for (WGPUBuffer buffer : staging) release(buffer);
     pending_downloads.clear();
     return success;
   }
@@ -331,8 +325,7 @@ private:
   // or driver, which is only possible where blocking is allowed; until then the GPU simply
   // reports itself as unavailable and a later call tries again.
   void initialise_once() {
-    if (initialised_ || !g_blocking_allowed)
-      return;
+    if (initialised_ || !g_blocking_allowed) return;
     initialised_ = true;
     connect();
   }
@@ -356,14 +349,11 @@ private:
     instance_descriptor.nextInChain = &extras.chain;
     instance_ = wgpuCreateInstance(&instance_descriptor);
 #endif
-    if (!instance_)
-      return;
+    if (!instance_) return;
 
     WGPUAdapter adapter = request_adapter();
-    if (!adapter)
-      return;
-    if (!describe_adapter(adapter))
-      return;
+    if (!adapter) return;
+    if (!describe_adapter(adapter)) return;
 
     WGPULimits limits = WGPU_LIMITS_INIT;
     wgpuAdapterGetLimits(adapter, &limits);
@@ -381,8 +371,7 @@ private:
     };
     callback.userdata1 = &device;
     wait(wgpuAdapterRequestDevice(adapter, &descriptor, callback));
-    if (!device.done || !device.value)
-      return;
+    if (!device.done || !device.value) return;
 
     device_ = device.value;
     queue_ = wgpuDeviceGetQueue(device_);
@@ -416,22 +405,19 @@ private:
       // Browsers may hide the device name; fall back to the vendor and architecture.
       name_.assign(info.vendor.data ? info.vendor.data : "", info.vendor.length);
       if (info.architecture.data && info.architecture.length) {
-        if (!name_.empty())
-          name_ += ' ';
+        if (!name_.empty()) name_ += ' ';
         name_.append(info.architecture.data, info.architecture.length);
       }
     }
     const bool software = info.adapterType == WGPUAdapterType_CPU;
     wgpuAdapterInfoFreeMembers(info);
-    if (software)
-      name_.clear();
+    if (software) name_.clear();
     return !software;
   }
 
   // Blocks until `future` completes.
   bool wait(WGPUFuture future) {
-    if (!instance_)
-      return false;
+    if (!instance_) return false;
 #ifdef __EMSCRIPTEN__
     // Suspends the WebAssembly stack (JSPI) while the browser finishes the operation.
     WGPUFutureWaitInfo info = WGPU_FUTURE_WAIT_INFO_INIT;
@@ -463,8 +449,7 @@ private:
   // Compiles each kernel once. All kernels share the declarations in kCommon.
   WGPUComputePipeline pipeline_for(const char *name, const char *source) {
     auto cached = pipelines_.find(name);
-    if (cached != pipelines_.end())
-      return cached->second;
+    if (cached != pipelines_.end()) return cached->second;
 
     const std::string code = std::string(kCommon) + source;
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
@@ -507,8 +492,7 @@ private:
 // The GPU may be used right now for work of this size.
 bool usable(double macs, double minimum_macs) {
   Device &device = Device::get();
-  if (!device.enabled || !g_blocking_allowed || !device.ready())
-    return false;
+  if (!device.enabled || !g_blocking_allowed || !device.ready()) return false;
   return device.force || macs >= minimum_macs;
 }
 
@@ -582,8 +566,7 @@ struct DeviceArray::Impl {
   size_t count = 0;
 
   ~Impl() {
-    if (buffer)
-      Device::get().release(buffer);
+    if (buffer) Device::get().release(buffer);
   }
 };
 
@@ -604,8 +587,7 @@ DeviceArray make_array(size_t count) {
 // A one-float placeholder for kernels whose bias binding is unused.
 DeviceArray placeholder_array() {
   static thread_local DeviceArray placeholder;
-  if (!placeholder.valid())
-    placeholder = make_array(4);
+  if (!placeholder.valid()) placeholder = make_array(4);
   return placeholder;
 }
 
@@ -617,8 +599,7 @@ bool launch(const char *name, const char *source, const KernelParams &params,
   std::vector<size_t> byte_sizes;
   std::vector<int> indices;
   for (const DeviceArray *array : arrays) {
-    if (!array || !array->valid())
-      return false;
+    if (!array || !array->valid()) return false;
     indices.push_back(static_cast<int>(buffers.size()));
     buffers.push_back(array->impl_->buffer);
     byte_sizes.push_back(array->impl_->count * sizeof(float));
@@ -630,16 +611,14 @@ bool launch(const char *name, const char *source, const KernelParams &params,
 } // namespace
 
 DeviceArray upload(const float *data, std::size_t count) {
-  if (!usable() || count == 0)
-    return {};
+  if (!usable() || count == 0) return {};
   DeviceArray array = make_array(count);
   Device::get().write(array.impl_->buffer, data, count * sizeof(float));
   return array;
 }
 
 void schedule_download(const DeviceArray &array, float *destination, std::size_t count) {
-  if (!array.valid())
-    return;
+  if (!array.valid()) return;
   Device::get().pending_downloads.push_back(
       {array.impl_, array.impl_->buffer, destination, count * sizeof(float)});
 }
@@ -654,8 +633,7 @@ bool flush_downloads() {
 }
 
 bool download(const DeviceArray &array, float *destination, std::size_t count) {
-  if (!array.valid() || !g_blocking_allowed)
-    return false;
+  if (!array.valid() || !g_blocking_allowed) return false;
   schedule_download(array, destination, count);
   return flush_downloads();
 }
@@ -666,8 +644,7 @@ bool download(const DeviceArray &array, float *destination, std::size_t count) {
 DeviceArray gemm(const DeviceArray &a, const DeviceArray &b, const DeviceArray *bias, std::size_t m,
                  std::size_t n, std::size_t k, std::size_t sam, std::size_t sak, std::size_t sbk,
                  std::size_t sbn, Act act) {
-  if (!usable() || blocks_for(m) > kMaxWorkgroupsPerDimension)
-    return {};
+  if (!usable() || blocks_for(m) > kMaxWorkgroupsPerDimension) return {};
   KernelParams p;
   p.m = m;
   p.n = n;
@@ -687,22 +664,19 @@ DeviceArray gemm(const DeviceArray &a, const DeviceArray &b, const DeviceArray *
 }
 
 DeviceArray column_sums(const DeviceArray &values, std::size_t rows, std::size_t cols) {
-  if (!usable())
-    return {};
+  if (!usable()) return {};
   KernelParams p;
   p.m = rows;
   p.n = cols;
   DeviceArray sums = make_array(cols);
   const uint32_t workgroups = static_cast<uint32_t>((cols + 63) / 64);
-  if (!launch("column_sums", kColumnSums, p, {&values, &sums}, workgroups, 1))
-    return {};
+  if (!launch("column_sums", kColumnSums, p, {&values, &sums}, workgroups, 1)) return {};
   return sums;
 }
 
 DeviceArray activation_backward(const DeviceArray &grad, const DeviceArray &output,
                                 std::size_t count, Act act) {
-  if (!usable())
-    return {};
+  if (!usable()) return {};
   const Grid grid = grid_for((count + 63) / 64, 64);
   KernelParams p;
   p.m = count;
@@ -719,8 +693,7 @@ DeviceArray activation_backward(const DeviceArray &grad, const DeviceArray &outp
 DeviceArray conv2d_forward(const DeviceArray &input, const DeviceArray &weights,
                            const DeviceArray &bias, const Conv2DShape &shape, Act act) {
   const size_t rows = shape.batch * shape.output_height * shape.output_width;
-  if (!usable() || blocks_for(rows) > kMaxWorkgroupsPerDimension)
-    return {};
+  if (!usable() || blocks_for(rows) > kMaxWorkgroupsPerDimension) return {};
   KernelParams p = conv_params(shape);
   p.act = static_cast<uint32_t>(act);
 
@@ -734,8 +707,7 @@ DeviceArray conv2d_forward(const DeviceArray &input, const DeviceArray &weights,
 bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
                      const DeviceArray &grad_output, const Conv2DShape &shape,
                      DeviceArray *grad_input, DeviceArray &grad_weights, DeviceArray &grad_bias) {
-  if (!usable())
-    return false;
+  if (!usable()) return false;
   const KernelParams p = conv_params(shape);
 
   if (grad_input) {
@@ -749,8 +721,7 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
         const size_t pixels_x =
             cx < shape.width ? (shape.width - cx + shape.stride_width - 1) / shape.stride_width : 0;
         const size_t rows = shape.batch * pixels_y * pixels_x;
-        if (blocks_for(rows) > kMaxWorkgroupsPerDimension)
-          return false;
+        if (blocks_for(rows) > kMaxWorkgroupsPerDimension) return false;
 
         KernelParams class_params = p;
         class_params.cy = cy;
@@ -804,8 +775,7 @@ LossResult loss(const DeviceArray &predicted, const DeviceArray &expected, std::
                 LossKind kind, float epsilon) {
   constexpr size_t kValuesPerWorkgroup = 4096; // as in kLoss
   const size_t workgroups = (count + kValuesPerWorkgroup - 1) / kValuesPerWorkgroup;
-  if (!usable() || count == 0 || workgroups > kMaxWorkgroupsPerDimension)
-    return {};
+  if (!usable() || count == 0 || workgroups > kMaxWorkgroupsPerDimension) return {};
   KernelParams p;
   p.n = static_cast<uint32_t>(count);
   p.act = static_cast<uint32_t>(kind);
@@ -818,8 +788,7 @@ LossResult loss(const DeviceArray &predicted, const DeviceArray &expected, std::
 }
 
 bool sgd_step(std::vector<TrainedArray> &parameters, float learning_rate) {
-  if (!usable())
-    return false;
+  if (!usable()) return false;
   for (TrainedArray &parameter : parameters) {
     const size_t count = parameter.value.size();
     const Grid grid = grid_for((count + 63) / 64, 64);
@@ -836,8 +805,7 @@ bool sgd_step(std::vector<TrainedArray> &parameters, float learning_rate) {
 }
 
 bool adamw_step(std::vector<TrainedArray> &parameters, const AdamWSettings &settings) {
-  if (!usable())
-    return false;
+  if (!usable()) return false;
   for (TrainedArray &parameter : parameters) {
     const size_t count = parameter.value.size();
     const Grid grid = grid_for((count + 63) / 64, 64);
@@ -871,8 +839,7 @@ bool adamw_step(std::vector<TrainedArray> &parameters, const AdamWSettings &sett
 
 bool matmul(const float *a, const float *b, float *out, std::size_t m, std::size_t k,
             std::size_t n) {
-  if (!usable(double(m) * k * n, kMinMacsMatmul))
-    return false;
+  if (!usable(double(m) * k * n, kMinMacsMatmul)) return false;
   const DeviceArray device_a = upload(a, m * k);
   const DeviceArray device_b = upload(b, k * n);
   // Both matrices are row-major: a is m x k, b is k x n.
@@ -884,8 +851,7 @@ bool conv2d_forward(const float *input, const float *weights, const float *bias,
                     const Conv2DShape &shape) {
   const size_t outputs = shape.batch * shape.filters * shape.output_height * shape.output_width;
   const size_t filter_size = shape.channels * shape.kernel_height * shape.kernel_width;
-  if (!usable(double(outputs) * filter_size, kMinMacsConv))
-    return false;
+  if (!usable(double(outputs) * filter_size, kMinMacsConv)) return false;
 
   const size_t input_count = shape.batch * shape.channels * shape.height * shape.width;
   const DeviceArray device_output =
@@ -899,8 +865,7 @@ bool conv2d_backward(const float *input, const float *weights, const float *grad
                      const Conv2DShape &shape) {
   const size_t outputs = shape.batch * shape.filters * shape.output_height * shape.output_width;
   const size_t filter_size = shape.channels * shape.kernel_height * shape.kernel_width;
-  if (!usable(double(outputs) * filter_size, kMinMacsConv))
-    return false;
+  if (!usable(double(outputs) * filter_size, kMinMacsConv)) return false;
 
   const size_t input_count = shape.batch * shape.channels * shape.height * shape.width;
   DeviceArray device_grad_input, device_grad_weights, device_grad_bias;
@@ -908,11 +873,9 @@ bool conv2d_backward(const float *input, const float *weights, const float *grad
       upload(input, input_count), upload(weights, shape.filters * filter_size),
       upload(grad_output, outputs), shape, grad_input ? &device_grad_input : nullptr,
       device_grad_weights, device_grad_bias);
-  if (!computed)
-    return false;
+  if (!computed) return false;
 
-  if (grad_input)
-    schedule_download(device_grad_input, grad_input, input_count);
+  if (grad_input) schedule_download(device_grad_input, grad_input, input_count);
   schedule_download(device_grad_weights, grad_weights, shape.filters * filter_size);
   schedule_download(device_grad_bias, grad_bias, shape.filters);
   return flush_downloads();

@@ -1,6 +1,6 @@
 #include "nn/layers/conv2d_layer.h"
-#include "nn/layers/gpu_activation.h"
 #include "nn/backend/optimizer_backend.h"
+#include "nn/layers/gpu_activation.h"
 
 #include <cmath>
 #include <random>
@@ -50,8 +50,7 @@ Tensor Conv2DLayer::forward(const Tensor &input) {
   has_forward = false;
   host_stale = false;
   Tensor output = nnw::conv2d(input, weights, biases, convolution_options);
-  if (activation)
-    activation->forward(output);
+  if (activation) activation->forward(output);
   input_cache = input;
   output_cache = output;
   has_forward = true;
@@ -80,8 +79,7 @@ bool Conv2DLayer::gpu_capable() const {
 }
 
 double Conv2DLayer::gpu_macs(const std::vector<size_t> &sample_shape) const {
-  if (sample_shape.size() != 3 || sample_shape[0] != input_channels())
-    return 0.0;
+  if (sample_shape.size() != 3 || sample_shape[0] != input_channels()) return 0.0;
   const std::vector<size_t> out = infer_output_shape(sample_shape);
   return double(out[0]) * out[1] * out[2] * input_channels() * kernel_height() * kernel_width();
 }
@@ -108,13 +106,11 @@ nnw::backend::gpu::DeviceArray Conv2DLayer::forward_gpu(const nnw::backend::gpu:
                 convolution_options.stride_width,
                 convolution_options.padding_height,
                 convolution_options.padding_width};
-  if (in.size() != batch * sample_shape[0] * sample_shape[1] * sample_shape[2])
-    return {};
+  if (in.size() != batch * sample_shape[0] * sample_shape[1] * sample_shape[2]) return {};
   DeviceArray w = gpu_weights.current(weights);
   DeviceArray b = gpu_biases.current(biases);
   DeviceArray out = conv2d_forward(in, w, b, s, act);
-  if (!out.valid())
-    return {};
+  if (!out.valid()) return {};
   dev_in = in;
   dev_out = out;
   dev_weights = w;
@@ -133,20 +129,18 @@ nnw::backend::gpu::DeviceArray Conv2DLayer::backward_gpu(const nnw::backend::gpu
   const Conv2DShape &s = dev_shape;
   const size_t outputs = s.batch * s.filters * s.output_height * s.output_width;
   DeviceArray g = grad;
-  if (act != Act::Linear)
-    g = activation_backward(grad, dev_out, outputs, act);
+  if (act != Act::Linear) g = activation_backward(grad, dev_out, outputs, act);
   DeviceArray gin, gw, gb;
   if (!conv2d_backward(dev_in, dev_weights, g, s, need_input_grad ? &gin : nullptr, gw, gb))
     return {};
   gpu_weights.gradient = gw;
   gpu_biases.gradient = gb;
   gpu_weights.gradient_stale = gpu_biases.gradient_stale = true;
-  return need_input_grad ? gin : dev_in;  // without input gradients the result is ignored
+  return need_input_grad ? gin : dev_in; // without input gradients the result is ignored
 }
 
 void Conv2DLayer::materialize_host_caches() {
-  if (!host_stale)
-    return;
+  if (!host_stale) return;
   const auto &s = dev_shape;
   input_cache = Tensor({s.batch, s.channels, s.height, s.width});
   output_cache = Tensor({s.batch, s.filters, s.output_height, s.output_width});
@@ -178,8 +172,7 @@ void Conv2DLayer::reset_parameters() {
   const float bound = 1.0f / std::sqrt(static_cast<float>(fan_in));
   std::mt19937 generator(std::random_device{}());
   std::uniform_real_distribution<float> distribution(-bound, bound);
-  for (size_t i = 0; i < weights.numel(); ++i)
-    weights.data()[i] = distribution(generator);
+  for (size_t i = 0; i < weights.numel(); ++i) weights.data()[i] = distribution(generator);
   biases.zero();
   zero_grad();
   input_cache = Tensor();
@@ -195,14 +188,12 @@ std::vector<std::pair<Tensor *, Tensor *>> Conv2DLayer::get_parameters() {
 std::vector<std::string> Conv2DLayer::parameter_names() const { return {"weights", "bias"}; }
 
 TensorView Conv2DLayer::input_view() const {
-  if (!has_forward)
-    return {};
+  if (!has_forward) return {};
   return TensorView(input_cache.data(), input_cache.shape(), input_cache.numel());
 }
 
 TensorView Conv2DLayer::output_view() const {
-  if (!has_forward)
-    return {};
+  if (!has_forward) return {};
   return TensorView(output_cache.data(), output_cache.shape(), output_cache.numel());
 }
 

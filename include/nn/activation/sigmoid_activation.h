@@ -4,7 +4,7 @@
 
 class SigmoidActivation final : public Activation {
 public:
-  void forward(Tensor& data) override;
-  void backward(Tensor& grad, const Tensor& grad_output) override;
-  const char* name() const override;
+  void forward(Tensor &data) override;
+  void backward(Tensor &grad, const Tensor &grad_output) override;
+  const char *name() const override;
 };

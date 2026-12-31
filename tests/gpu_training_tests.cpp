@@ -20,8 +20,7 @@ Tensor noise(const std::vector<size_t> &shape, float low, float high, unsigned s
   Tensor result(shape);
   std::mt19937 generator(seed);
   std::uniform_real_distribution<float> distribution(low, high);
-  for (size_t i = 0; i < result.numel(); ++i)
-    result.data()[i] = distribution(generator);
+  for (size_t i = 0; i < result.numel(); ++i) result.data()[i] = distribution(generator);
   return result;
 }
 
@@ -82,11 +81,10 @@ Outcome run(Mode mode, LossType loss_type, OptimizerType optimizer_type, bool wi
   Trainer trainer(&model, loss.get(), optimizer.get(), config);
   Outcome outcome;
   if (with_callback)
-    trainer.on_update([&](const TrainingUpdate &update) {
-      outcome.callback_losses.push_back(update.loss);
-    });
-  // 18 steps in total. AdamW amplifies rounding: after some 30 steps even two CPU runs whose initial
-  // weights differ by 1e-7 drift apart, and a comparison would no longer say anything.
+    trainer.on_update(
+        [&](const TrainingUpdate &update) { outcome.callback_losses.push_back(update.loss); });
+  // 18 steps in total. AdamW amplifies rounding: after some 30 steps even two CPU runs whose
+  // initial weights differ by 1e-7 drift apart, and a comparison would no longer say anything.
   for (int round = 0; round < 3; ++round) {
     gpu::set_enabled(mode == Mode::Gpu || (mode == Mode::Alternating && round % 2 == 0));
     outcome.loss = trainer.train_epochs(inputs, targets);

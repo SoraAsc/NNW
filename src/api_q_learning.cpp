@@ -194,10 +194,8 @@ bool rl_set_agent_epsilon_decay(RL_Agent *agent, double start, double min, doubl
   }
   start = clamp_val<double>(start, 0.0, 1.0);
   min = clamp_val<double>(min, 0.0, 1.0);
-  if (min > start)
-    std::swap(min, start);
-  if (rate < 0.0)
-    rate = 0.0;
+  if (min > start) std::swap(min, start);
+  if (rate < 0.0) rate = 0.0;
 
   agent->eps_start = start;
   agent->eps_min = min;
@@ -228,13 +226,11 @@ bool rl_get_agent_epsilon_decay(const RL_Agent *agent, RL_EpsilonDecayConfig *co
 static double compute_epsilon(double start, double min, double rate, int type, uint64_t t) {
   if (type == EPS_DECAY_LINEAR) {
     double v = start - rate * static_cast<double>(t);
-    if (v < min)
-      v = min;
+    if (v < min) v = min;
     return v;
   } else {
     double v = min + (start - min) * std::exp(-rate * static_cast<double>(t));
-    if (v < min)
-      v = min;
+    if (v < min) v = min;
     return v;
   }
 }
@@ -245,8 +241,7 @@ void rl_update_agent_epsilon_step(RL_Agent *agent) {
     set_rl_error("Agent is required");
     return;
   }
-  if (!agent->eps_per_step)
-    return;
+  if (!agent->eps_per_step) return;
   agent->eps_steps++;
   double eps = compute_epsilon(agent->eps_start, agent->eps_min, agent->eps_rate, agent->eps_type,
                                agent->eps_steps);
@@ -260,8 +255,7 @@ void rl_update_agent_epsilon_episode(RL_Agent *agent) {
     set_rl_error("Agent is required");
     return;
   }
-  if (agent->eps_per_step)
-    return;
+  if (agent->eps_per_step) return;
   agent->eps_episodes++;
   double eps = compute_epsilon(agent->eps_start, agent->eps_min, agent->eps_rate, agent->eps_type,
                                agent->eps_episodes);
@@ -427,8 +421,7 @@ bool rl_import_agent_qtable(RL_Agent *agent, const float *data, size_t count) {
         return false;
       }
     }
-    for (size_t i = 0; i < count; ++i)
-      table->set(i / actions, i % actions, data[i]);
+    for (size_t i = 0; i < count; ++i) table->set(i / actions, i % actions, data[i]);
     return true;
   } catch (const std::exception &e) {
     set_rl_error(e.what());
@@ -628,8 +621,7 @@ bool rl_save_agent(RL_Agent *agent, const char *path) {
     if (!data.empty())
       ofs.write(reinterpret_cast<const char *>(data.data()), data.size() * sizeof(float));
 
-    if (!ofs.good())
-      set_rl_error("Could not write agent checkpoint");
+    if (!ofs.good()) set_rl_error("Could not write agent checkpoint");
     return ofs.good();
   } catch (const std::exception &e) {
     set_rl_error(e.what());
@@ -698,8 +690,7 @@ RL_Agent *rl_load_agent(const char *path) {
     std::unique_ptr<RL_Agent> agent_owner(
         rl_create_agent(static_cast<size_t>(s), static_cast<size_t>(a), lr, gamma));
     RL_Agent *agent = agent_owner.get();
-    if (!agent)
-      return nullptr;
+    if (!agent) return nullptr;
 
     agent->impl->set_training(training != 0);
 

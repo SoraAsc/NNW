@@ -31,6 +31,6 @@ private:
 
   // Device-side snapshot of the last GPU forward pass.
   nnw::backend::gpu::DeviceArray dev_in;
-  std::vector<size_t> dev_shape;  // [batch, ...sample shape]
+  std::vector<size_t> dev_shape; // [batch, ...sample shape]
   bool host_stale = false;
 };

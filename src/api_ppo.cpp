@@ -214,8 +214,7 @@ void rl_ppo_set_training(RL_PPOAgent *agent, int training) {
     set_ppo_error("PPO agent is required");
     return;
   }
-  if (agent && agent->impl)
-    agent->impl->set_training(training != 0);
+  if (agent && agent->impl) agent->impl->set_training(training != 0);
 }
 
 void rl_ppo_set_learning_rate(RL_PPOAgent *agent, float learning_rate) {
@@ -290,16 +289,13 @@ void rl_ppo_collect_step(RL_PPOAgent *agent, const float *states, size_t batch_s
     size_t action_count = out.actions.numel();
 
     if (out_actions)
-      for (size_t i = 0; i < action_count; ++i)
-        out_actions[i] = act_ptr[i];
+      for (size_t i = 0; i < action_count; ++i) out_actions[i] = act_ptr[i];
 
     if (out_log_probs)
-      for (size_t i = 0; i < batch_size; ++i)
-        out_log_probs[i] = lp_ptr[i];
+      for (size_t i = 0; i < batch_size; ++i) out_log_probs[i] = lp_ptr[i];
 
     if (out_values)
-      for (size_t i = 0; i < batch_size; ++i)
-        out_values[i] = val_ptr[i];
+      for (size_t i = 0; i < batch_size; ++i) out_values[i] = val_ptr[i];
   } catch (const std::exception &e) {
     set_ppo_error(e.what());
   }

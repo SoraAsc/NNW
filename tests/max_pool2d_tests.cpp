@@ -64,8 +64,7 @@ int check_against_reference(size_t height, size_t width, size_t kh, size_t kw, s
         for (size_t ky = 0; ky < kh; ++ky)
           for (size_t kx = 0; kx < kw; ++kx) {
             const size_t candidate = plane * height * width + (y * sh + ky) * width + x * sw + kx;
-            if (input.data()[candidate] > input.data()[winner])
-              winner = candidate;
+            if (input.data()[candidate] > input.data()[winner]) winner = candidate;
           }
         const size_t offset = (plane * oh + y) * ow + x;
         failures += !check_close(output.data()[offset], input.data()[winner], 0,
@@ -98,8 +97,7 @@ int check_nonfinite_and_simd_ties() {
   const Tensor gradient = pool.backward(upstream);
   int failures = output.data()[0] != negative_infinity;
   failures += !check_close(output.data()[1], 3, 0, "SIMD tie maximum");
-  for (size_t i : {2u, 3u, 4u})
-    failures += !std::isnan(output.data()[i]);
+  for (size_t i : {2u, 3u, 4u}) failures += !std::isnan(output.data()[i]);
   for (size_t i = 0; i < input.numel(); ++i) {
     const bool selected = i == 0 || i == 2 || i == 4 || i == 16 || i == 18;
     failures += !check_close(gradient.data()[i], selected ? 1.0f : 0.0f, 0, "Nonfinite/tie winner");

@@ -19,8 +19,7 @@ MaxPool2DLayer::MaxPool2DLayer(size_t kernel_height, size_t kernel_width, size_t
 }
 
 std::vector<size_t> MaxPool2DLayer::infer_output_shape(const std::vector<size_t> &shape) const {
-  if (shape.size() != 3)
-    throw std::invalid_argument("MaxPool2D expects [channels, height, width]");
+  if (shape.size() != 3) throw std::invalid_argument("MaxPool2D expects [channels, height, width]");
   nnw::feature_count(shape);
   if (window_height > shape[1] || window_width > shape[2])
     throw std::invalid_argument("MaxPool2D kernel exceeds the input");
@@ -48,8 +47,7 @@ Tensor MaxPool2DLayer::forward(const Tensor &input) {
 }
 
 Tensor MaxPool2DLayer::backward(const Tensor &grad_output) {
-  if (!has_forward)
-    throw std::logic_error("MaxPool2D backward requires a successful forward pass");
+  if (!has_forward) throw std::logic_error("MaxPool2D backward requires a successful forward pass");
   if (grad_output.shape() != output_cache.shape())
     throw std::invalid_argument("MaxPool2D output gradient has an incompatible shape");
   Tensor grad_input(input_cache.shape());
@@ -72,14 +70,12 @@ void MaxPool2DLayer::reset_parameters() {
 std::vector<std::pair<Tensor *, Tensor *>> MaxPool2DLayer::get_parameters() { return {}; }
 
 TensorView MaxPool2DLayer::input_view() const {
-  if (!has_forward)
-    return {};
+  if (!has_forward) return {};
   return TensorView(input_cache.data(), input_cache.shape(), input_cache.numel());
 }
 
 TensorView MaxPool2DLayer::output_view() const {
-  if (!has_forward)
-    return {};
+  if (!has_forward) return {};
   return TensorView(output_cache.data(), output_cache.shape(), output_cache.numel());
 }
 
