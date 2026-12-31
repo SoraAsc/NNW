@@ -27,6 +27,13 @@ cmake -S . -B build -DBUILD_EXAMPLES=ON
 cmake --build build --config Release
 ```
 
+## CPU threading
+
+Native builds use a built-in C++17 thread pool for large matrix multiplications and `Conv2D`
+batches, automatically sizing itself to `min(hardware_concurrency, 8)` while keeping small
+operations single-threaded to avoid overhead. Set `NNW_THREADS=N` (for example `NNW_THREADS=1`
+or `NNW_THREADS=4`) to override the thread count. WebAssembly builds run single-threaded.
+
 ## GPU acceleration (optional)
 
 Large `Dense` and `Conv2D` layers can run on the GPU through WebGPU

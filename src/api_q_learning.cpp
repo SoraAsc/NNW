@@ -1,7 +1,5 @@
 #include "api_q_learning.h"
 
-#include "nn/layers/dense_layer.h"
-#include "nn/model.h"
 #include "rl/tabular/policy/epsilon_greedy_policy.h"
 #include "rl/tabular/policy/greedy_policy.h"
 #include "rl/tabular/q_learning_agent.h"
@@ -23,9 +21,6 @@ static void set_rl_error(const char *message) {
 }
 const char *rl_get_last_error(void) { return g_rl_last_error.c_str(); }
 void rl_clear_last_error(void) { g_rl_last_error.clear(); }
-
-// Helper to clamp values
-template <typename T> static T clamp_val(T v, T lo, T hi) { return std::min(hi, std::max(lo, v)); }
 
 // Q-Table Wrapper
 
@@ -178,7 +173,7 @@ void rl_set_agent_policy(RL_Agent *agent, RL_PolicyType policy_type, float epsil
     else
       policy = std::make_unique<EpsilonGreedyPolicy>(epsilon);
     agent->impl->set_policy(std::move(policy));
-    agent->current_eps = clamp_val<double>(epsilon, 0.0, 1.0);
+    agent->current_eps = std::clamp(static_cast<double>(epsilon), 0.0, 1.0);
   } catch (const std::exception &e) {
     set_rl_error(e.what());
   }
@@ -192,8 +187,8 @@ bool rl_set_agent_epsilon_decay(RL_Agent *agent, double start, double min, doubl
     set_rl_error("Invalid epsilon decay configuration");
     return false;
   }
-  start = clamp_val<double>(start, 0.0, 1.0);
-  min = clamp_val<double>(min, 0.0, 1.0);
+  start = std::clamp(static_cast<double>(start), 0.0, 1.0);
+  min = std::clamp(static_cast<double>(min), 0.0, 1.0);
   if (min > start) std::swap(min, start);
   if (rate < 0.0) rate = 0.0;
 
@@ -245,7 +240,7 @@ void rl_update_agent_epsilon_step(RL_Agent *agent) {
   agent->eps_steps++;
   double eps = compute_epsilon(agent->eps_start, agent->eps_min, agent->eps_rate, agent->eps_type,
                                agent->eps_steps);
-  agent->current_eps = clamp_val<double>(eps, 0.0, 1.0);
+  agent->current_eps = std::clamp(eps, 0.0, 1.0);
   agent->impl->set_epsilon(static_cast<float>(agent->current_eps));
 }
 
@@ -259,7 +254,7 @@ void rl_update_agent_epsilon_episode(RL_Agent *agent) {
   agent->eps_episodes++;
   double eps = compute_epsilon(agent->eps_start, agent->eps_min, agent->eps_rate, agent->eps_type,
                                agent->eps_episodes);
-  agent->current_eps = clamp_val<double>(eps, 0.0, 1.0);
+  agent->current_eps = std::clamp(eps, 0.0, 1.0);
   agent->impl->set_epsilon(static_cast<float>(agent->current_eps));
 }
 

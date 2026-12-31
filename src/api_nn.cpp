@@ -9,6 +9,7 @@
 #include "nn/loss/mse_loss.h"
 #include "nn/model.h"
 #include "nn/model_serialization.h"
+#include "nn/shape.h"
 #include "nn/tensor.h"
 #include "nn/training/optimizer/adamw_optimizer.h"
 #include "nn/training/optimizer/sgd_optimizer.h"
@@ -75,7 +76,6 @@ NN_Model *nn_create_model(size_t input_dim) {
 }
 
 namespace {
-size_t feature_count(const std::vector<size_t> &shape) { return Tensor(shape).numel(); }
 std::vector<size_t> batch_shape(const NN_Model &model, size_t batch) {
   auto shape = model.input_shape;
   shape.insert(shape.begin(), batch);
@@ -85,7 +85,7 @@ void append_layer(NN_Model *model, std::unique_ptr<Layer> layer) {
   if (!model) throw std::invalid_argument("Model is null");
   auto shape = model->impl.infer_output_shape(model->input_shape);
   auto output = layer->infer_output_shape(shape);
-  const size_t count = feature_count(output);
+  const size_t count = nnw::feature_count(output);
   model->impl.add_layer(std::move(layer));
   model->output_dim = count;
 }
@@ -123,7 +123,7 @@ NN_Model *nn_create_model_with_shape(const size_t *shape, size_t rank) {
     for (size_t value : dimensions)
       if (!value) throw std::invalid_argument("Input dimensions must be positive");
     auto model = std::make_unique<NN_Model>();
-    model->input_dim = feature_count(dimensions);
+    model->input_dim = nnw::feature_count(dimensions);
     model->input_shape = dimensions;
     return model.release();
   } catch (const std::exception &e) {
@@ -450,9 +450,9 @@ NN_Model *nn_load_model(const char *path) {
     auto native = nnw::serialization::load(path, shape);
     auto model = std::make_unique<NN_Model>();
     model->input_shape = shape;
-    model->input_dim = feature_count(shape);
+    model->input_dim = nnw::feature_count(shape);
     model->output_dim =
-        native->layers().empty() ? 0 : feature_count(native->infer_output_shape(shape));
+        native->layers().empty() ? 0 : nnw::feature_count(native->infer_output_shape(shape));
     model->impl = std::move(*native);
     return model.release();
   } catch (const std::exception &e) {
