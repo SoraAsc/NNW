@@ -87,3 +87,47 @@ std::string MaxPool2DLayer::info() {
 }
 
 std::string MaxPool2DLayer::detailed_info() { return info() + "\nParameters: 0\nPadding: none"; }
+
+nnw::backend::gpu::DeviceArray
+MaxPool2DLayer::forward_gpu(const nnw::backend::gpu::DeviceArray &in, size_t batch,
+                            const std::vector<size_t> &sample_shape) {
+  using namespace nnw::backend::gpu;
+  if (sample_shape.size() != 3) return {};
+  const auto out_shape = infer_output_shape(sample_shape);
+  const MaxPool2DShape shape{batch,         sample_shape[0], sample_shape[1], sample_shape[2],
+                             window_height, window_width,    out_shape[1],    out_shape[2],
+                             step_height,   step_width};
+  const MaxPool2DResult res = max_pool2d_forward(in, shape);
+  if (!res.output.valid() || !res.winners.valid()) return {};
+  dev_in = in;
+  dev_out = res.output;
+  dev_winners = res.winners;
+  dev_shape = shape;
+  host_stale = true;
+  return res.output;
+}
+
+nnw::backend::gpu::DeviceArray
+MaxPool2DLayer::backward_gpu(const nnw::backend::gpu::DeviceArray &grad, size_t batch,
+                             bool need_input_grad) {
+  if (!dev_winners.valid() || batch != dev_shape.batch) return {};
+  if (!need_input_grad) return dev_in;
+  return nnw::backend::gpu::max_pool2d_backward(grad, dev_winners, dev_shape);
+}
+
+void MaxPool2DLayer::materialize_host_caches() {
+  if (!host_stale) return;
+  input_cache = Tensor({dev_shape.batch, dev_shape.channels, dev_shape.height, dev_shape.width});
+  output_cache = Tensor(
+      {dev_shape.batch, dev_shape.channels, dev_shape.output_height, dev_shape.output_width});
+  const bool ok = nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel()) &&
+                  nnw::backend::gpu::download(dev_out, output_cache.data(), output_cache.numel());
+  if (ok) {
+    has_forward = true;
+    host_stale = false;
+  } else {
+    input_cache = Tensor();
+    output_cache = Tensor();
+    has_forward = false;
+  }
+}

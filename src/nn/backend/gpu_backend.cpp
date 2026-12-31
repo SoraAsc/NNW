@@ -35,6 +35,19 @@ bool conv2d_backward(const DeviceArray &, const DeviceArray &, const DeviceArray
                      const Conv2DShape &, DeviceArray *, DeviceArray &, DeviceArray &) {
   return false;
 }
+MaxPool2DResult max_pool2d_forward(const DeviceArray &, const MaxPool2DShape &) { return {}; }
+DeviceArray max_pool2d_backward(const DeviceArray &, const DeviceArray &, const MaxPool2DShape &) {
+  return {};
+}
+LayerNormResult layer_norm_forward(const DeviceArray &, const DeviceArray &, const DeviceArray &,
+                                   std::size_t, std::size_t, float) {
+  return {};
+}
+bool layer_norm_backward(const DeviceArray &, const DeviceArray &, const DeviceArray &,
+                         const DeviceArray &, std::size_t, std::size_t, DeviceArray *,
+                         DeviceArray &, DeviceArray &) {
+  return false;
+}
 
 LossResult loss(const DeviceArray &, const DeviceArray &, std::size_t, LossKind, float) {
   return {};
@@ -782,6 +795,98 @@ LossResult loss(const DeviceArray &predicted, const DeviceArray &expected, std::
               static_cast<uint32_t>(workgroups), 1))
     return {};
   return result;
+}
+
+MaxPool2DResult max_pool2d_forward(const DeviceArray &input, const MaxPool2DShape &shape) {
+  if (!usable()) return {};
+  const size_t total = shape.batch * shape.channels * shape.output_height * shape.output_width;
+  const Grid grid = grid_for((total + 63) / 64, 64);
+  if (grid.y > kMaxWorkgroupsPerDimension) return {};
+  KernelParams p;
+  p.b = static_cast<uint32_t>(shape.batch);
+  p.c = static_cast<uint32_t>(shape.channels);
+  p.h = static_cast<uint32_t>(shape.height);
+  p.w = static_cast<uint32_t>(shape.width);
+  p.kh = static_cast<uint32_t>(shape.kernel_height);
+  p.kw = static_cast<uint32_t>(shape.kernel_width);
+  p.oh = static_cast<uint32_t>(shape.output_height);
+  p.ow = static_cast<uint32_t>(shape.output_width);
+  p.sh = static_cast<uint32_t>(shape.stride_height);
+  p.sw = static_cast<uint32_t>(shape.stride_width);
+  p.row_stride = grid.row_width;
+  DeviceArray output = make_array(total);
+  DeviceArray winners = make_array(total);
+  if (!launch("max_pool2d_forward", kMaxPool2DForward, p, {&input, &output, &winners}, grid.x,
+              grid.y))
+    return {};
+  return {output, winners};
+}
+
+DeviceArray max_pool2d_backward(const DeviceArray &grad_output, const DeviceArray &winners,
+                                const MaxPool2DShape &shape) {
+  if (!usable()) return {};
+  const size_t total = shape.batch * shape.channels * shape.height * shape.width;
+  const Grid grid = grid_for((total + 63) / 64, 64);
+  if (grid.y > kMaxWorkgroupsPerDimension) return {};
+  KernelParams p;
+  p.b = static_cast<uint32_t>(shape.batch);
+  p.c = static_cast<uint32_t>(shape.channels);
+  p.h = static_cast<uint32_t>(shape.height);
+  p.w = static_cast<uint32_t>(shape.width);
+  p.kh = static_cast<uint32_t>(shape.kernel_height);
+  p.kw = static_cast<uint32_t>(shape.kernel_width);
+  p.oh = static_cast<uint32_t>(shape.output_height);
+  p.ow = static_cast<uint32_t>(shape.output_width);
+  p.sh = static_cast<uint32_t>(shape.stride_height);
+  p.sw = static_cast<uint32_t>(shape.stride_width);
+  p.row_stride = grid.row_width;
+  DeviceArray grad_input = make_array(total);
+  if (!launch("max_pool2d_backward", kMaxPool2DBackward, p, {&grad_output, &winners, &grad_input},
+              grid.x, grid.y))
+    return {};
+  return grad_input;
+}
+
+LayerNormResult layer_norm_forward(const DeviceArray &input, const DeviceArray &gamma,
+                                   const DeviceArray &beta, std::size_t batch, std::size_t features,
+                                   float epsilon) {
+  if (!usable() || batch > kMaxWorkgroupsPerDimension) return {};
+  KernelParams p;
+  p.m = static_cast<uint32_t>(batch);
+  p.n = static_cast<uint32_t>(features);
+  p.epsilon = epsilon;
+  DeviceArray output = make_array(batch * features);
+  DeviceArray normalized = make_array(batch * features);
+  DeviceArray inv_std = make_array(batch);
+  if (!launch("layer_norm_forward", kLayerNormForward, p,
+              {&input, &gamma, &beta, &output, &normalized, &inv_std}, static_cast<uint32_t>(batch),
+              1))
+    return {};
+  return {output, normalized, inv_std};
+}
+
+bool layer_norm_backward(const DeviceArray &grad_output, const DeviceArray &normalized,
+                         const DeviceArray &gamma, const DeviceArray &inv_std, std::size_t batch,
+                         std::size_t features, DeviceArray *grad_input, DeviceArray &grad_gamma,
+                         DeviceArray &grad_beta) {
+  if (!usable() || batch > kMaxWorkgroupsPerDimension) return false;
+  KernelParams p;
+  p.m = static_cast<uint32_t>(batch);
+  p.n = static_cast<uint32_t>(features);
+  grad_gamma = make_array(features);
+  grad_beta = make_array(features);
+  const uint32_t param_groups = static_cast<uint32_t>((features + 63) / 64);
+  if (!launch("layer_norm_backward_params", kLayerNormBackwardParams, p,
+              {&grad_output, &normalized, &grad_gamma, &grad_beta}, param_groups, 1))
+    return false;
+  if (grad_input) {
+    *grad_input = make_array(batch * features);
+    if (!launch("layer_norm_backward_input", kLayerNormBackwardInput, p,
+                {&grad_output, &normalized, &gamma, &inv_std, grad_input},
+                static_cast<uint32_t>(batch), 1))
+      return false;
+  }
+  return true;
 }
 
 bool sgd_step(std::vector<TrainedArray> &parameters, float learning_rate) {

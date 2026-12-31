@@ -93,6 +93,35 @@ bool conv2d_backward(const DeviceArray &input, const DeviceArray &weights,
                      const DeviceArray &grad_output, const Conv2DShape &shape,
                      DeviceArray *grad_input, DeviceArray &grad_weights, DeviceArray &grad_bias);
 
+struct MaxPool2DShape {
+  std::size_t batch, channels, height, width;
+  std::size_t kernel_height, kernel_width, output_height, output_width;
+  std::size_t stride_height, stride_width;
+};
+
+struct MaxPool2DResult {
+  DeviceArray output;
+  DeviceArray winners;
+};
+
+MaxPool2DResult max_pool2d_forward(const DeviceArray &input, const MaxPool2DShape &shape);
+DeviceArray max_pool2d_backward(const DeviceArray &grad_output, const DeviceArray &winners,
+                                const MaxPool2DShape &shape);
+
+struct LayerNormResult {
+  DeviceArray output;
+  DeviceArray normalized;
+  DeviceArray inv_std;
+};
+
+LayerNormResult layer_norm_forward(const DeviceArray &input, const DeviceArray &gamma,
+                                   const DeviceArray &beta, std::size_t batch, std::size_t features,
+                                   float epsilon);
+bool layer_norm_backward(const DeviceArray &grad_output, const DeviceArray &normalized,
+                         const DeviceArray &gamma, const DeviceArray &inv_std, std::size_t batch,
+                         std::size_t features, DeviceArray *grad_input, DeviceArray &grad_gamma,
+                         DeviceArray &grad_beta);
+
 // ---- Training on GPU buffers --------------------------------------------------------------------
 
 enum class LossKind : int { MeanSquaredError = 0, BinaryCrossEntropy = 1 };

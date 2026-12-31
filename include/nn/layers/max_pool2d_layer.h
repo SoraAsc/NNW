@@ -15,6 +15,12 @@ public:
   // Ties choose the first maximum in row-major order; overlapping windows accumulate gradients.
   // NaNs propagate, with the first NaN receiving the gradient.
   Tensor backward(const Tensor &grad_output) override;
+  bool gpu_capable() const override { return true; }
+  nnw::backend::gpu::DeviceArray forward_gpu(const nnw::backend::gpu::DeviceArray &in, size_t batch,
+                                             const std::vector<size_t> &sample_shape) override;
+  nnw::backend::gpu::DeviceArray backward_gpu(const nnw::backend::gpu::DeviceArray &grad,
+                                              size_t batch, bool need_input_grad) override;
+  void materialize_host_caches() override;
   void update(float learning_rate) override;
   void zero_grad() override;
   void reset_parameters() override;
@@ -34,4 +40,8 @@ private:
   Tensor input_cache, output_cache;
   std::vector<size_t> winners;
   bool has_forward = false;
+
+  nnw::backend::gpu::DeviceArray dev_in, dev_out, dev_winners;
+  nnw::backend::gpu::MaxPool2DShape dev_shape{};
+  bool host_stale = false;
 };

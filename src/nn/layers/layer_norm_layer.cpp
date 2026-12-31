@@ -155,3 +155,52 @@ std::string LayerNormLayer::info() {
 }
 
 std::string LayerNormLayer::detailed_info() { return info(); }
+
+nnw::backend::gpu::DeviceArray
+LayerNormLayer::forward_gpu(const nnw::backend::gpu::DeviceArray &in, size_t batch,
+                            const std::vector<size_t> &sample_shape) {
+  using namespace nnw::backend::gpu;
+  if (sample_shape != std::vector<size_t>{m_features} || in.size() != batch * m_features) return {};
+  DeviceArray gamma = m_gpu_gamma.current(m_gamma);
+  DeviceArray beta = m_gpu_beta.current(m_beta);
+  const LayerNormResult res = layer_norm_forward(in, gamma, beta, batch, m_features, m_epsilon);
+  if (!res.output.valid()) return {};
+  m_dev_in = in;
+  m_dev_out = res.output;
+  m_dev_normalized = res.normalized;
+  m_dev_inv_std = res.inv_std;
+  m_dev_gamma = gamma;
+  m_dev_batch = batch;
+  m_host_stale = true;
+  return res.output;
+}
+
+nnw::backend::gpu::DeviceArray
+LayerNormLayer::backward_gpu(const nnw::backend::gpu::DeviceArray &grad, size_t batch,
+                             bool need_input_grad) {
+  using namespace nnw::backend::gpu;
+  if (!m_dev_normalized.valid() || batch != m_dev_batch) return {};
+  DeviceArray dx, dg, db;
+  if (!layer_norm_backward(grad, m_dev_normalized, m_dev_gamma, m_dev_inv_std, batch, m_features,
+                           need_input_grad ? &dx : nullptr, dg, db))
+    return {};
+  m_gpu_gamma.gradient = dg;
+  m_gpu_beta.gradient = db;
+  m_gpu_gamma.gradient_stale = m_gpu_beta.gradient_stale = true;
+  return need_input_grad ? dx : m_dev_in;
+}
+
+void LayerNormLayer::materialize_host_caches() {
+  if (!m_host_stale) return;
+  m_input_cache = Tensor({m_dev_batch, m_features});
+  m_output_cache = Tensor({m_dev_batch, m_features});
+  const bool ok =
+      nnw::backend::gpu::download(m_dev_in, m_input_cache.data(), m_input_cache.numel()) &&
+      nnw::backend::gpu::download(m_dev_out, m_output_cache.data(), m_output_cache.numel());
+  if (ok) {
+    m_host_stale = false;
+  } else {
+    m_input_cache = Tensor();
+    m_output_cache = Tensor();
+  }
+}

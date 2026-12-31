@@ -14,6 +14,14 @@ public:
   Tensor backward(const Tensor &grad_output) override { return backward(grad_output, true); }
   Tensor backward(const Tensor &grad_output, bool need_input_grad) override;
 
+  bool gpu_capable() const override { return true; }
+  nnw::backend::gpu::DeviceArray forward_gpu(const nnw::backend::gpu::DeviceArray &in, size_t batch,
+                                             const std::vector<size_t> &sample_shape) override;
+  nnw::backend::gpu::DeviceArray backward_gpu(const nnw::backend::gpu::DeviceArray &grad,
+                                              size_t batch, bool need_input_grad) override;
+  std::vector<GpuParameter *> gpu_parameters() override { return {&m_gpu_gamma, &m_gpu_beta}; }
+  void materialize_host_caches() override;
+
   void update(float learning_rate) override;
   void zero_grad() override;
   void reset_parameters() override;
@@ -41,4 +49,9 @@ private:
   Tensor m_output_cache;
   Tensor m_normalized;
   std::vector<float> m_inv_std;
+
+  GpuParameter m_gpu_gamma, m_gpu_beta;
+  nnw::backend::gpu::DeviceArray m_dev_in, m_dev_out, m_dev_normalized, m_dev_inv_std, m_dev_gamma;
+  size_t m_dev_batch = 0;
+  bool m_host_stale = false;
 };

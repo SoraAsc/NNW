@@ -697,4 +697,199 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 )";
 
+// MaxPool2D forward: stores winning input indices as bitcast<f32>(u32) so DeviceArray works as-is.
+inline constexpr const char *kMaxPool2DForward = R"(
+@group(0) @binding(1) var<storage, read> input: array<f32>;
+@group(0) @binding(2) var<storage, read_write> output: array<f32>;
+@group(0) @binding(3) var<storage, read_write> winners: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let idx = gid.y * p.row_stride + gid.x;
+  let total = p.b * p.c * p.oh * p.ow;
+  if (idx >= total) { return; }
+
+  let ox = idx % p.ow;
+  let tmp = idx / p.ow;
+  let oy = tmp % p.oh;
+  let plane = tmp / p.oh;
+  let plane_base = plane * p.h * p.w;
+
+  let base_y = oy * p.sh;
+  let base_x = ox * p.sw;
+  var best_idx = plane_base + base_y * p.w + base_x;
+  var best_val = input[best_idx];
+
+  for (var ky = 0u; ky < p.kh; ky++) {
+    for (var kx = 0u; kx < p.kw; kx++) {
+      let cur_idx = plane_base + (base_y + ky) * p.w + (base_x + kx);
+      let v = input[cur_idx];
+      if (v > best_val) {
+        best_val = v;
+        best_idx = cur_idx;
+      }
+    }
+  }
+  output[idx] = best_val;
+  winners[idx] = bitcast<f32>(best_idx);
+}
+)";
+
+// MaxPool2D backward: gather gradients per input position (atomic-free, handles overlapping
+// windows).
+inline constexpr const char *kMaxPool2DBackward = R"(
+@group(0) @binding(1) var<storage, read> grad_output: array<f32>;
+@group(0) @binding(2) var<storage, read> winners: array<f32>;
+@group(0) @binding(3) var<storage, read_write> grad_input: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let in_idx = gid.y * p.row_stride + gid.x;
+  let total = p.b * p.c * p.h * p.w;
+  if (in_idx >= total) { return; }
+
+  let ix = in_idx % p.w;
+  let tmp = in_idx / p.w;
+  let iy = tmp % p.h;
+  let plane = tmp / p.h;
+  let out_base = plane * p.oh * p.ow;
+
+  let oy_start = select(0u, (iy - p.kh) / p.sh + 1u, iy >= p.kh);
+  let oy_end = min(iy / p.sh + 1u, p.oh);
+  let ox_start = select(0u, (ix - p.kw) / p.sw + 1u, ix >= p.kw);
+  let ox_end = min(ix / p.sw + 1u, p.ow);
+
+  var sum = 0.0;
+  for (var oy = oy_start; oy < oy_end; oy++) {
+    for (var ox = ox_start; ox < ox_end; ox++) {
+      let out_idx = out_base + oy * p.ow + ox;
+      if (bitcast<u32>(winners[out_idx]) == in_idx) {
+        sum += grad_output[out_idx];
+      }
+    }
+  }
+  grad_input[in_idx] = sum;
+}
+)";
+
+// LayerNorm forward: one workgroup of 64 threads per sample row.
+inline constexpr const char *kLayerNormForward = R"(
+@group(0) @binding(1) var<storage, read> input: array<f32>;
+@group(0) @binding(2) var<storage, read> gamma: array<f32>;
+@group(0) @binding(3) var<storage, read> beta: array<f32>;
+@group(0) @binding(4) var<storage, read_write> output: array<f32>;
+@group(0) @binding(5) var<storage, read_write> normalized: array<f32>;
+@group(0) @binding(6) var<storage, read_write> inv_std_out: array<f32>;
+
+var<workgroup> ln_scratch: array<f32, 64>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let row = wg.x;
+  if (row >= p.m) { return; }
+  let base = row * p.n;
+  let tid = lid.x;
+
+  var local_sum = 0.0;
+  for (var i = tid; i < p.n; i += 64u) { local_sum += input[base + i]; }
+  ln_scratch[tid] = local_sum;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (tid < s) { ln_scratch[tid] += ln_scratch[tid + s]; }
+    workgroupBarrier();
+  }
+  let mean = ln_scratch[0] / f32(p.n);
+
+  var local_var = 0.0;
+  for (var i = tid; i < p.n; i += 64u) {
+    let d = input[base + i] - mean;
+    local_var += d * d;
+  }
+  ln_scratch[tid] = local_var;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (tid < s) { ln_scratch[tid] += ln_scratch[tid + s]; }
+    workgroupBarrier();
+  }
+  let inv_std = inverseSqrt(ln_scratch[0] / f32(p.n) + p.epsilon);
+  if (tid == 0u) { inv_std_out[row] = inv_std; }
+
+  for (var i = tid; i < p.n; i += 64u) {
+    let xh = (input[base + i] - mean) * inv_std;
+    normalized[base + i] = xh;
+    output[base + i] = xh * gamma[i] + beta[i];
+  }
+}
+)";
+
+// LayerNorm backward input gradient: one workgroup of 64 threads per sample row.
+inline constexpr const char *kLayerNormBackwardInput = R"(
+@group(0) @binding(1) var<storage, read> grad_output: array<f32>;
+@group(0) @binding(2) var<storage, read> normalized: array<f32>;
+@group(0) @binding(3) var<storage, read> gamma: array<f32>;
+@group(0) @binding(4) var<storage, read> inv_std_in: array<f32>;
+@group(0) @binding(5) var<storage, read_write> grad_input: array<f32>;
+
+var<workgroup> ln_s1: array<f32, 64>;
+var<workgroup> ln_s2: array<f32, 64>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let row = wg.x;
+  if (row >= p.m) { return; }
+  let base = row * p.n;
+  let tid = lid.x;
+
+  var s1 = 0.0;
+  var s2 = 0.0;
+  for (var i = tid; i < p.n; i += 64u) {
+    let dxhat = grad_output[base + i] * gamma[i];
+    s1 += dxhat;
+    s2 += dxhat * normalized[base + i];
+  }
+  ln_s1[tid] = s1;
+  ln_s2[tid] = s2;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (tid < s) {
+      ln_s1[tid] += ln_s1[tid + s];
+      ln_s2[tid] += ln_s2[tid + s];
+    }
+    workgroupBarrier();
+  }
+  let mean1 = ln_s1[0] / f32(p.n);
+  let mean2 = ln_s2[0] / f32(p.n);
+  let scale = inv_std_in[row];
+
+  for (var i = tid; i < p.n; i += 64u) {
+    let dxhat = grad_output[base + i] * gamma[i];
+    grad_input[base + i] = scale * (dxhat - mean1 - normalized[base + i] * mean2);
+  }
+}
+)";
+
+// LayerNorm backward parameter gradients (dgamma, dbeta): one thread per feature.
+inline constexpr const char *kLayerNormBackwardParams = R"(
+@group(0) @binding(1) var<storage, read> grad_output: array<f32>;
+@group(0) @binding(2) var<storage, read> normalized: array<f32>;
+@group(0) @binding(3) var<storage, read_write> grad_gamma: array<f32>;
+@group(0) @binding(4) var<storage, read_write> grad_beta: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let col = gid.x;
+  if (col >= p.n) { return; }
+  var dg = 0.0;
+  var db = 0.0;
+  for (var row = 0u; row < p.m; row++) {
+    let idx = row * p.n + col;
+    let dy = grad_output[idx];
+    dg += dy * normalized[idx];
+    db += dy;
+  }
+  grad_gamma[col] = dg;
+  grad_beta[col] = db;
+}
+)";
+
 } // namespace nnw::backend::gpu
