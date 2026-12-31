@@ -93,6 +93,12 @@ private:
   }
 
   ~ThreadPool() {
+#if defined(_WIN32)
+    // Joining std::thread inside a Windows DLL static destructor deadlocks on the loader lock.
+    for (std::thread &worker : m_workers) {
+      if (worker.joinable()) worker.detach();
+    }
+#else
     {
       std::lock_guard<std::mutex> lock(m_mutex);
       m_stop = true;
@@ -100,6 +106,7 @@ private:
     }
     m_cv_start.notify_all();
     for (std::thread &worker : m_workers) worker.join();
+#endif
   }
 
   void worker_loop() {
