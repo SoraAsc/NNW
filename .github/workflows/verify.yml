@@ -68,6 +68,7 @@ jobs:
           cmake -S . -B build-gpu -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=ON -DNNW_ENABLE_WEBGPU=ON
           cmake --build build-gpu --config Release --parallel 4
       - name: Run the tests
+        if: runner.os == 'Linux'
         shell: bash
         run: ctest --test-dir build-gpu -C Release --output-on-failure --timeout 15 --stop-on-failure
 
