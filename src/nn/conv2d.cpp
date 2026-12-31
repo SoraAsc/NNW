@@ -1,4 +1,5 @@
 #include "nn/conv2d.h"
+#include "backend/simd_utils.h"
 #include "backend/thread_pool.h"
 #include "nn/backend/gpu_backend.h"
 #include "nn/backend/tensor_backend.h"
@@ -158,6 +159,64 @@ void accumulate_patch_gradients(const float *columns, float *grad_input,
 } // namespace
 
 namespace {
+#if NNW_HAS_AVX_DISPATCH
+bool conv_avx_fma_available() {
+  static const bool available = __builtin_cpu_supports("avx") && __builtin_cpu_supports("fma");
+  return available;
+}
+
+// Direct 3x3 stride=1 pad=0 convolution for one sample, avoiding the 9x im2col expansion.
+NNW_AVX_TARGET void conv3x3_direct_sample_avx_fma(const float *sample_in, const float *weights,
+                                                  const float *bias, float *sample_out,
+                                                  size_t channels, size_t height, size_t width,
+                                                  size_t filters) {
+  const size_t oh = height - 2, ow = width - 2;
+  const size_t out_plane = oh * ow;
+  const size_t in_plane = height * width;
+
+  for (size_t f = 0; f < filters; ++f) {
+    float *out_f = sample_out + f * out_plane;
+    std::fill_n(out_f, out_plane, bias[f]);
+    for (size_t c = 0; c < channels; ++c) {
+      const float *in_c = sample_in + c * in_plane;
+      const float *wf = weights + (f * channels + c) * 9;
+      const __m256 w00 = _mm256_set1_ps(wf[0]), w01 = _mm256_set1_ps(wf[1]),
+                   w02 = _mm256_set1_ps(wf[2]);
+      const __m256 w10 = _mm256_set1_ps(wf[3]), w11 = _mm256_set1_ps(wf[4]),
+                   w12 = _mm256_set1_ps(wf[5]);
+      const __m256 w20 = _mm256_set1_ps(wf[6]), w21 = _mm256_set1_ps(wf[7]),
+                   w22 = _mm256_set1_ps(wf[8]);
+
+      for (size_t oy = 0; oy < oh; ++oy) {
+        float *dst = out_f + oy * ow;
+        const float *r0 = in_c + (oy + 0) * width;
+        const float *r1 = in_c + (oy + 1) * width;
+        const float *r2 = in_c + (oy + 2) * width;
+        size_t ox = 0;
+        for (; ox + 8 <= ow; ox += 8) {
+          __m256 acc = _mm256_loadu_ps(dst + ox);
+          acc = _mm256_fmadd_ps(w00, _mm256_loadu_ps(r0 + ox + 0), acc);
+          acc = _mm256_fmadd_ps(w01, _mm256_loadu_ps(r0 + ox + 1), acc);
+          acc = _mm256_fmadd_ps(w02, _mm256_loadu_ps(r0 + ox + 2), acc);
+          acc = _mm256_fmadd_ps(w10, _mm256_loadu_ps(r1 + ox + 0), acc);
+          acc = _mm256_fmadd_ps(w11, _mm256_loadu_ps(r1 + ox + 1), acc);
+          acc = _mm256_fmadd_ps(w12, _mm256_loadu_ps(r1 + ox + 2), acc);
+          acc = _mm256_fmadd_ps(w20, _mm256_loadu_ps(r2 + ox + 0), acc);
+          acc = _mm256_fmadd_ps(w21, _mm256_loadu_ps(r2 + ox + 1), acc);
+          acc = _mm256_fmadd_ps(w22, _mm256_loadu_ps(r2 + ox + 2), acc);
+          _mm256_storeu_ps(dst + ox, acc);
+        }
+        for (; ox < ow; ++ox) {
+          dst[ox] += wf[0] * r0[ox] + wf[1] * r0[ox + 1] + wf[2] * r0[ox + 2] + wf[3] * r1[ox] +
+                     wf[4] * r1[ox + 1] + wf[5] * r1[ox + 2] + wf[6] * r2[ox] + wf[7] * r2[ox + 1] +
+                     wf[8] * r2[ox + 2];
+        }
+      }
+    }
+  }
+}
+#endif
+
 nnw::backend::gpu::Conv2DShape gpu_shape(const Conv2DGeometry &g, const nnw::Conv2DOptions &o) {
   return {g.batch,         g.channels,       g.height,        g.width,        g.filters,
           g.kernel_height, g.kernel_width,   g.output_height, g.output_width, o.stride_height,
@@ -197,6 +256,27 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
   const bool use_input_directly = geometry.uses_input_directly(options);
   const size_t sample_stride = channels * height * width;
   const size_t out_stride = filters * positions;
+
+#if NNW_HAS_AVX_DISPATCH
+  const bool use_direct_3x3 = kernel_height == 3 && kernel_width == 3 &&
+                              options.stride_height == 1 && options.stride_width == 1 &&
+                              options.padding_height == 0 && options.padding_width == 0 &&
+                              conv_avx_fma_available();
+  if (use_direct_3x3) {
+    auto run_direct = [&](size_t sample) {
+      conv3x3_direct_sample_avx_fma(input.data() + sample * sample_stride, weights.data(),
+                                    bias.data(), output.data() + sample * out_stride,
+                                    geometry.channels, geometry.height, geometry.width,
+                                    geometry.filters);
+    };
+    constexpr size_t kConvParallelThreshold = 262144;
+    if (batch >= 2 && batch * filters * filter_size * positions >= kConvParallelThreshold)
+      backend::cpu::parallel_for(batch, run_direct);
+    else
+      for (size_t sample = 0; sample < batch; ++sample) run_direct(sample);
+    return output;
+  }
+#endif
 
   auto run_sample = [&](size_t sample, float *workspace) {
     const float *sample_data = input.data() + sample * sample_stride;
