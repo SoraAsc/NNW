@@ -50,6 +50,22 @@ namespace NNW.Core.NN
             }
         }
 
+        public void SetLrSchedule(int schedule, float minLearningRate = 0f)
+        {
+            ThrowIfDisposed();
+            bool added = false;
+            _handle.DangerousAddRef(ref added);
+            try
+            {
+                NNInterop.nn_trainer_set_lr_schedule(_handle.DangerousGetHandle(), schedule, minLearningRate);
+                NNInterop.ThrowIfError("Failed to set LR schedule");
+            }
+            finally
+            {
+                if (added) _handle.DangerousRelease();
+            }
+        }
+
         public float Fit(float[,] X, float[,] Y, Action<TrainingUpdate>? callback = null)
         {
             ThrowIfDisposed();

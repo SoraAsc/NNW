@@ -71,6 +71,8 @@ As mensagens pertencem à biblioteca, não devem ser liberadas e podem ser subst
 
 - `nn_create_model` / `nn_load_model` → `nn_free_model`.
 - `nn_create_trainer` → `nn_free_trainer`; o modelo vive mais que o trainer.
+- Camadas adicionais: `nn_add_layer_norm(model, epsilon)` e `nn_add_dropout(model, rate)` (ativo automaticamente durante o treino).
+- Decaimento de learning rate: `nn_trainer_set_lr_schedule(trainer, NNW_LR_LINEAR | NNW_LR_COSINE, min_lr)`.
 - `rl_create_agent` / `rl_load_agent` → `rl_free_agent`.
 - `rl_create_qtable` / `rl_qtable_load` → `rl_free_qtable`.
 - Buffers passados à API pertencem ao chamador; não libere ponteiros emprestados pelos getters de inspeção.

@@ -66,6 +66,7 @@ model.AddMaxPool2D(2);
 model.AddFlatten();
 model.AddLayerNorm(); // opcional para vetores 1D
 model.AddDropout(0.2f); // opcional (ativo só no treino)
+// No trainer: trainer.SetLrSchedule(2 /* cosine */, 1e-4f);
 model.AddDense(1, Activation.SIGMOID);
 ```
 

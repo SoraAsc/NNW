@@ -539,6 +539,15 @@ export class NeuralNetworkTrainer {
     return { x, y, sampleCount };
   }
 
+  setLrSchedule(schedule: "none" | "linear" | "cosine", minLearningRate = 0): this {
+    if (this.disposed) throw new Error("NeuralNetworkTrainer used after dispose()");
+    const code = schedule === "linear" ? 1 : schedule === "cosine" ? 2 : 0;
+    this.wasm.raw._nn_clear_last_error();
+    this.wasm.raw._nn_trainer_set_lr_schedule(this.handle, code, minLearningRate);
+    this.finishTrain([]);
+    return this;
+  }
+
   private installCallback(callback?: (update: TrainingUpdate) => void) {
     let callbackPtr = 0;
     const callbackErrors: unknown[] = [];
