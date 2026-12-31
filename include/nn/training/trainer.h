@@ -5,10 +5,14 @@
 #include <random>
 #include <vector>
 
+enum class LRScheduleType { NONE = 0, LINEAR = 1, COSINE = 2 };
+
 struct TrainerConfig {
   size_t epochs = 1;
   size_t batch_size = 32;
   bool shuffle = true;
+  LRScheduleType lr_schedule = LRScheduleType::NONE;
+  float min_learning_rate = 0.0f;
 };
 
 class Trainer {
@@ -34,6 +38,10 @@ public:
   float train_batch(const Tensor &batch_inputs, const Tensor &batch_targets);
   // TensorViews in the callback are valid only while it is running.
   void on_update(TrainingUpdateCallback callback);
+  void set_lr_schedule(LRScheduleType schedule, float min_learning_rate = 0.0f) {
+    m_config.lr_schedule = schedule;
+    m_config.min_learning_rate = min_learning_rate;
+  }
 
   Model *get_model() { return m_model; }
 

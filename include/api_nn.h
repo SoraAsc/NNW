@@ -23,6 +23,11 @@ typedef enum {
 typedef enum { NNW_OPT_SGD = 0, NNW_OPT_ADAMW = 1 } NNW_Optimizer;
 typedef enum { NNW_LOSS_MSE = 0, NNW_LOSS_BINARY_CROSS_ENTROPY = 1 } NNW_Loss;
 
+typedef enum { NNW_LR_NONE = 0, NNW_LR_LINEAR = 1, NNW_LR_COSINE = 2 } NNW_LRSchedule;
+
+API void nn_trainer_set_lr_schedule(NN_Trainer *trainer, NNW_LRSchedule schedule,
+                                    float min_learning_rate);
+
 // Trainer config (C struct)
 typedef struct {
   size_t epochs;
@@ -45,6 +50,7 @@ API void nn_add_max_pool2d(NN_Model *model, size_t kernel_height, size_t kernel_
                            size_t stride_height, size_t stride_width);
 API void nn_add_flatten(NN_Model *model);
 API void nn_add_layer_norm(NN_Model *model, float epsilon);
+API void nn_add_dropout(NN_Model *model, float rate);
 API void nn_free_model(NN_Model *model);
 API void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act);
 API const char *nn_get_last_error(void);

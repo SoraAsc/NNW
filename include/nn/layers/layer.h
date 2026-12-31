@@ -42,6 +42,7 @@ public:
   virtual void update(float learning_rate) = 0;
   virtual void zero_grad() = 0;
   virtual void reset_parameters() = 0;
+  virtual void set_training(bool /*training*/) {}
   virtual std::vector<std::pair<Tensor *, Tensor *>> get_parameters() = 0;
   virtual std::vector<std::string> parameter_names() const { return {}; }
   virtual TensorView input_view() const { return {}; }

@@ -22,6 +22,7 @@ public:
   void update(float learning_rate);             // Apply update to all layers
   void clear_state();
   void reset_parameters();
+  void set_training(bool training);
 
   std::vector<std::unique_ptr<Layer>> &layers();
   const std::vector<std::unique_ptr<Layer>> &layers() const;

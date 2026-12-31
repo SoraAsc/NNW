@@ -176,6 +176,11 @@ namespace NNW.Core.NN
             AddNativeLayer(ptr => NNInterop.nn_add_layer_norm(ptr, epsilon));
         }
 
+        public void AddDropout(float rate = 0.5f)
+        {
+            AddNativeLayer(ptr => NNInterop.nn_add_dropout(ptr, rate));
+        }
+
         public void AddDense(uint units, Activation activation)
         {
             ThrowIfDisposed();

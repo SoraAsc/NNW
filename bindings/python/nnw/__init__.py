@@ -1,5 +1,5 @@
 from .core import (
-    AdamW, BinaryCrossEntropy, Conv2D, MaxPool2D, Flatten, LayerNorm, Dense, History, MSE, NNError, SGD,
+    AdamW, BinaryCrossEntropy, Conv2D, MaxPool2D, Flatten, LayerNorm, Dropout, Dense, History, MSE, NNError, SGD,
     LayerState, ModelState, ParameterState, TensorState, TensorStats,
     TrainingUpdate,
     Sequential, Model, sequential,
@@ -40,7 +40,7 @@ def set_gpu_enabled(enabled: bool) -> None:
 
 __all__ = [
     "gpu_available", "gpu_device", "gpu_enabled", "set_gpu_enabled",
-    "AdamW", "BinaryCrossEntropy", "Conv2D", "MaxPool2D", "Flatten", "LayerNorm", "Dense", "History", "MSE", "NNError",
+    "AdamW", "BinaryCrossEntropy", "Conv2D", "MaxPool2D", "Flatten", "LayerNorm", "Dropout", "Dense", "History", "MSE", "NNError",
     "SGD", "LayerState", "ModelState", "ParameterState", "TensorState",
     "TensorStats", "TrainingUpdate", "Sequential", "Model", "sequential", "Activation", "Optimizer",
     "Loss", "_ffi",

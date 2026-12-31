@@ -36,6 +36,12 @@ namespace NNW.Interop
         public static extern void nn_add_layer_norm(IntPtr model, float epsilon);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_add_dropout(IntPtr model, float rate);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nn_trainer_set_lr_schedule(IntPtr trainer, int schedule, float minLearningRate);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nn_free_model(IntPtr model);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]

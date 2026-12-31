@@ -295,3 +295,7 @@ lib.nn_add_flatten.argtypes = [ctypes.c_void_p]
 lib.nn_add_flatten.restype = None
 lib.nn_add_layer_norm.argtypes = [ctypes.c_void_p, ctypes.c_float]
 lib.nn_add_layer_norm.restype = None
+lib.nn_add_dropout.argtypes = [ctypes.c_void_p, ctypes.c_float]
+lib.nn_add_dropout.restype = None
+lib.nn_trainer_set_lr_schedule.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
+lib.nn_trainer_set_lr_schedule.restype = None

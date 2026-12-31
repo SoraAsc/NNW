@@ -7,6 +7,8 @@
   "_nn_add_max_pool2d",
   "_nn_add_flatten",
   "_nn_add_layer_norm",
+  "_nn_add_dropout",
+  "_nn_trainer_set_lr_schedule",
   "_nn_get_last_error",
   "_nn_clear_last_error",
   "_nn_get_input_dim",

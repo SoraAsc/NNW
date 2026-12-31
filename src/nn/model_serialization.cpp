@@ -2,6 +2,7 @@
 
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/dropout_layer.h"
 #include "nn/layers/flatten_layer.h"
 #include "nn/layers/layer_norm_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
@@ -26,7 +27,8 @@ enum class LayerKind : uint32_t {
   Conv2D = 2,
   Flatten = 3,
   MaxPool2D = 4,
-  LayerNorm = 5
+  LayerNorm = 5,
+  Dropout = 6
 };
 
 struct LayerSpec {
@@ -35,6 +37,7 @@ struct LayerSpec {
   size_t kernel_height = 0, kernel_width = 0;
   size_t stride_height = 0, stride_width = 0;
   float epsilon = 1e-5f;
+  float dropout_rate = 0.0f;
   Conv2DOptions options;
   ActivationType activation = ActivationType::LINEAR;
   std::vector<size_t> input_shape;
@@ -90,7 +93,8 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
         !dynamic_cast<const Conv2DLayer *>(layer.get()) &&
         !dynamic_cast<const FlattenLayer *>(layer.get()) &&
         !dynamic_cast<const MaxPool2DLayer *>(layer.get()) &&
-        !dynamic_cast<const LayerNormLayer *>(layer.get()))
+        !dynamic_cast<const LayerNormLayer *>(layer.get()) &&
+        !dynamic_cast<const DropoutLayer *>(layer.get()))
       throw std::runtime_error("Model contains an unsupported layer");
 
   const bool legacy = input_shape.size() == 1 && is_dense_only(model);
@@ -130,6 +134,9 @@ void save(const Model &model, const std::vector<size_t> &input_shape, const std:
     } else if (const auto *ln = dynamic_cast<const LayerNormLayer *>(layer.get())) {
       write<uint32_t>(out, static_cast<uint32_t>(LayerKind::LayerNorm));
       write<float>(out, ln->epsilon());
+    } else if (const auto *drop = dynamic_cast<const DropoutLayer *>(layer.get())) {
+      write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Dropout));
+      write<float>(out, drop->rate());
     } else {
       write<uint32_t>(out, static_cast<uint32_t>(LayerKind::Flatten));
     }
@@ -211,6 +218,9 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
       spec.epsilon = read<float>(in);
       expected_count = add_parameters(expected_count, shape[0], 1);
       break;
+    case LayerKind::Dropout:
+      spec.dropout_rate = read<float>(in);
+      break;
     default:
       throw std::runtime_error("Unknown layer kind in NNW model file");
     }
@@ -247,6 +257,9 @@ std::unique_ptr<Model> load(const std::string &path, std::vector<size_t> &input_
       break;
     case LayerKind::LayerNorm:
       model->add_layer(std::make_unique<LayerNormLayer>(spec.input_shape[0], spec.epsilon));
+      break;
+    case LayerKind::Dropout:
+      model->add_layer(std::make_unique<DropoutLayer>(spec.dropout_rate));
       break;
     }
   }

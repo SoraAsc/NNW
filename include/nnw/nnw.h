@@ -2,6 +2,7 @@
 
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/dropout_layer.h"
 #include "nn/layers/flatten_layer.h"
 #include "nn/layers/layer_norm_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
@@ -100,6 +101,7 @@ public:
     if (shape.size() != 1) throw std::invalid_argument("LayerNorm requires 1-D vector input");
     return append(std::make_unique<::LayerNormLayer>(shape[0], epsilon));
   }
+  Model &add_dropout(float rate = 0.5f) { return append(std::make_unique<::DropoutLayer>(rate)); }
 
   Model &add_max_pool2d(size_t kernel_size = 2) { return add_max_pool2d(kernel_size, kernel_size); }
 

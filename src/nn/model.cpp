@@ -255,6 +255,10 @@ void Model::reset_parameters() {
   for (const auto &layer : m_layers) layer->reset_parameters();
 }
 
+void Model::set_training(bool training) {
+  for (const auto &layer : m_layers) layer->set_training(training);
+}
+
 std::vector<std::unique_ptr<Layer>> &Model::layers() { return m_layers; }
 
 const std::vector<std::unique_ptr<Layer>> &Model::layers() const { return m_layers; }

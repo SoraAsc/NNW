@@ -1,5 +1,6 @@
 #include "nn/training/trainer.h"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace {
@@ -153,10 +154,34 @@ float Trainer::train_epoch(const Tensor &inputs, const Tensor &targets) {
 }
 
 float Trainer::run_epochs(const Samples &inputs, const Samples &targets, size_t epochs) {
+  struct TrainingModeGuard {
+    Model *model;
+    explicit TrainingModeGuard(Model *m) : model(m) {
+      if (model) model->set_training(true);
+    }
+    ~TrainingModeGuard() {
+      if (model) model->set_training(false);
+    }
+  } training_guard(m_model);
+
+  const float initial_lr = m_optimizer->learning_rate();
+  const float min_lr = std::clamp(m_config.min_learning_rate, 0.0f, initial_lr);
+  constexpr float kPi = 3.14159265358979323846f;
+
   float final_loss = 0.0f;
   try {
     for (size_t epoch = 0; epoch < epochs; ++epoch) {
       m_epoch = epoch;
+      if (m_config.lr_schedule != LRScheduleType::NONE && epochs > 1) {
+        const float progress = static_cast<float>(epoch) / static_cast<float>(epochs - 1);
+        float lr = initial_lr;
+        if (m_config.lr_schedule == LRScheduleType::LINEAR) {
+          lr = min_lr + (initial_lr - min_lr) * (1.0f - progress);
+        } else if (m_config.lr_schedule == LRScheduleType::COSINE) {
+          lr = min_lr + 0.5f * (initial_lr - min_lr) * (1.0f + std::cos(kPi * progress));
+        }
+        m_optimizer->set_learning_rate(lr);
+      }
       final_loss = run_epoch(inputs, targets);
     }
   } catch (...) {

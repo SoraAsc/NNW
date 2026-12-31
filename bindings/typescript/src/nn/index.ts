@@ -130,6 +130,13 @@ export class NeuralNetwork {
     return this;
   }
 
+  addDropout(rate = 0.5): this {
+    this.assertAlive();
+    this.wasm.raw._nn_add_dropout(this.handle, rate);
+    this.throwIfNativeError("Could not add Dropout layer");
+    return this;
+  }
+
   get inputDim(): number {
     this.assertAlive();
     return this.wasm.raw._nn_get_input_dim(this.handle);

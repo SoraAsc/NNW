@@ -313,6 +313,18 @@ mergeInto(LibraryManager.library, {
     NNState.module._nn_add_layer_norm(model, epsilon);
   },
 
+  nn_add_dropout__sig: 'vif',
+  nn_add_dropout__deps: ['$NNState'],
+  nn_add_dropout: function (model, rate) {
+    NNState.module._nn_add_dropout(model, rate);
+  },
+
+  nn_trainer_set_lr_schedule__sig: 'viif',
+  nn_trainer_set_lr_schedule__deps: ['$NNState'],
+  nn_trainer_set_lr_schedule: function (trainer, schedule, min_lr) {
+    NNState.module._nn_trainer_set_lr_schedule(trainer, schedule, min_lr);
+  },
+
   nn_free_model__sig: 'vi',
   nn_free_model__deps: ['$NNState'],
   nn_free_model: function (model) {

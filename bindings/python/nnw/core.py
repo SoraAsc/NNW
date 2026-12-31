@@ -76,6 +76,11 @@ class LayerNorm:
 
 
 @dataclass(frozen=True)
+class Dropout:
+    rate: float = 0.5
+
+
+@dataclass(frozen=True)
 class SGD:
     learning_rate: float = 1e-2
 
@@ -244,7 +249,7 @@ class Sequential:
         return int(_ffi.lib.nn_get_output_dim(self._handle))
 
     def add(self, layer: Dense | Conv2D | MaxPool2D | Flatten) -> Sequential:
-        if not isinstance(layer, (Dense, Conv2D, MaxPool2D, Flatten, LayerNorm)):
+        if not isinstance(layer, (Dense, Conv2D, MaxPool2D, Flatten, LayerNorm, Dropout)):
             raise TypeError("Unsupported layer type")
         if self._trainer is not None:
             raise RuntimeError("Cannot add layers after compile()")
@@ -258,6 +263,8 @@ class Sequential:
             _ffi.lib.nn_add_max_pool2d(self._handle, *layer.kernel_size, *layer.stride)
         elif isinstance(layer, LayerNorm):
             _ffi.lib.nn_add_layer_norm(self._handle, float(layer.epsilon))
+        elif isinstance(layer, Dropout):
+            _ffi.lib.nn_add_dropout(self._handle, float(layer.rate))
         else:
             _ffi.lib.nn_add_flatten(self._handle)
         if _ffi.lib.nn_get_last_error():
@@ -279,6 +286,9 @@ class Sequential:
     def layer_norm(self, epsilon: float = 1e-5):
         return self.add(LayerNorm(epsilon))
 
+    def dropout(self, rate: float = 0.5):
+        return self.add(Dropout(rate))
+
     def _input_array(self, inputs):
         values = np.asarray(inputs, dtype=np.float32)
         if values.ndim == 4:
@@ -290,7 +300,8 @@ class Sequential:
         return _array(values, name="inputs")
 
     def compile(self, *, optimizer=AdamW(), loss=MSE(), epochs: int = 1,
-                batch_size: int = 32, shuffle: bool = True) -> Sequential:
+                batch_size: int = 32, shuffle: bool = True,
+                lr_schedule: str = "none", min_learning_rate: float = 0.0) -> Sequential:
         if _ffi.lib.nn_get_output_dim(self._handle) == 0:
             raise ValueError("Cannot compile a model without layers")
         optimizer_value, learning_rate = _optimizer_value(optimizer)
@@ -301,11 +312,20 @@ class Sequential:
             raise ValueError("epochs must be a positive integer")
         if not isinstance(batch_size, int) or batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
+        schedules = {"none": 0, "linear": 1, "cosine": 2}
+        schedule_key = str(lr_schedule).lower()
+        if schedule_key not in schedules:
+            raise ValueError(f"Unsupported lr_schedule: {lr_schedule!r}")
         config = _ffi.NN_TrainerConfig(epochs, batch_size, int(shuffle), learning_rate)
         self._trainer = _ffi.lib.nn_create_trainer(
             self._handle, optimizer_value, loss_value, ctypes.byref(config))
         if not self._trainer:
             raise _error("Could not compile model")
+        if schedules[schedule_key] != 0:
+            _ffi.lib.nn_trainer_set_lr_schedule(
+                self._trainer, schedules[schedule_key], float(min_learning_rate))
+            if _ffi.lib.nn_get_last_error():
+                raise _error("Could not configure LR schedule")
         return self
 
     def fit(self, inputs: ArrayLike, targets: ArrayLike,

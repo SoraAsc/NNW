@@ -3,6 +3,7 @@
 #include "nn/backend/gpu_backend.h"
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
+#include "nn/layers/dropout_layer.h"
 #include "nn/layers/flatten_layer.h"
 #include "nn/layers/layer_norm_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
@@ -174,6 +175,14 @@ void nn_add_layer_norm(NN_Model *model, float epsilon) {
     const auto shape = model->impl.infer_output_shape(model->input_shape);
     if (shape.size() != 1) throw std::invalid_argument("LayerNorm requires 1-D vector input");
     append_layer(model, std::make_unique<LayerNormLayer>(shape[0], epsilon));
+  } catch (const std::exception &e) {
+    set_error(e.what());
+  }
+}
+void nn_add_dropout(NN_Model *model, float rate) {
+  nn_clear_last_error();
+  try {
+    append_layer(model, std::make_unique<DropoutLayer>(rate));
   } catch (const std::exception &e) {
     set_error(e.what());
   }
@@ -474,6 +483,20 @@ NN_Model *nn_load_model(const char *path) {
 }
 
 void *nn_model_get_internal(NN_Model *model) { return model ? &model->impl : nullptr; }
+
+void nn_trainer_set_lr_schedule(NN_Trainer *trainer, NNW_LRSchedule schedule,
+                                float min_learning_rate) {
+  nn_clear_last_error();
+  if (!trainer || !trainer->impl) {
+    set_error("Trainer is null");
+    return;
+  }
+  if (!std::isfinite(min_learning_rate) || min_learning_rate < 0.0f) {
+    set_error("Minimum learning rate must be finite and non-negative");
+    return;
+  }
+  trainer->impl->set_lr_schedule(static_cast<LRScheduleType>(schedule), min_learning_rate);
+}
 
 // Trainer
 NN_Trainer *nn_create_trainer(NN_Model *model, NNW_Optimizer opt, NNW_Loss loss,
