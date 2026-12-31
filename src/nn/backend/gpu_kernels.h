@@ -54,28 +54,7 @@ fn activate(x: f32, act: u32) -> f32 {
   return x;
 }
 
-// ---- 16x16 tiles in workgroup memory ----
-// Kernels that multiply matrices stage a tile of each operand in workgroup memory, so every
-// loaded value is reused 16 times instead of being read again from global memory.
-
-const TILE: u32 = 16u;
-var<workgroup> tile_a: array<f32, 256>;
-var<workgroup> tile_b: array<f32, 256>;
-
-fn tile_count(depth: u32) -> u32 {
-  return (depth + TILE - 1u) / TILE;
-}
-
-// acc + dot(row `ly` of tile_a, column `lx` of tile_b)
-fn tile_dot(acc: f32, ly: u32, lx: u32) -> f32 {
-  var sum = acc;
-  for (var i = 0u; i < TILE; i++) {
-    sum += tile_a[ly * TILE + i] * tile_b[i * TILE + lx];
-  }
-  return sum;
-}
-
-// ---- 32x32 blocks for the convolutions ----
+// ---- 32x32 blocks for GEMM and convolutions ----
 // Reading workgroup memory, not arithmetic, limits the 16x16 tiles: each multiply-add needs two
 // loads. Here a workgroup of 8x8 threads computes 32x32 results and every thread owns a 4x4 piece
 // of them, so the two vec4 it loads per reduction step feed 16 multiply-adds.
@@ -121,36 +100,71 @@ fn accumulate_block(lid: vec3<u32>) {
 )";
 
 // C[m, n] = activation(A * B + bias), with arbitrary strides for A and B.
+// Uses the same 32x32 vec4 register-blocked accumulation as the convolutions (8x8 threads,
+// each owning a 4x4 output tile).
 inline constexpr const char *kGemm = R"(
 @group(0) @binding(1) var<storage, read> a: array<f32>;
 @group(0) @binding(2) var<storage, read> b: array<f32>;
 @group(0) @binding(3) var<storage, read> bias: array<f32>;
 @group(0) @binding(4) var<storage, read_write> c: array<f32>;
 
-@compute @workgroup_size(16, 16)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>,
-        @builtin(local_invocation_id) lid: vec3<u32>) {
-  let row = gid.y;
-  let col = gid.x;
-  var acc = 0.0;
-  for (var tile = 0u; tile < tile_count(p.k); tile++) {
-    let a_k = tile * TILE + lid.x;
-    let b_k = tile * TILE + lid.y;
-    let a_valid = row < p.m && a_k < p.k;
-    let b_valid = b_k < p.k && col < p.n;
-    tile_a[lid.y * TILE + lid.x] = select(0.0, a[row * p.sam + a_k * p.sak], a_valid);
-    tile_b[lid.y * TILE + lid.x] = select(0.0, b[b_k * p.sbk + col * p.sbn], b_valid);
-    workgroupBarrier();
-    acc = tile_dot(acc, lid.y, lid.x);
-    workgroupBarrier();
-  }
-  if (row < p.m && col < p.n) {
-    var value = acc;
-    if (p.has_bias != 0u) {
-      value += bias[col];
+fn a_at(row: u32, col: u32) -> f32 {
+  if (row < p.m && col < p.k) { return a[row * p.sam + col * p.sak]; }
+  return 0.0;
+}
+
+fn b_at(row: u32, col: u32) -> f32 {
+  if (row < p.k && col < p.n) { return b[row * p.sbk + col * p.sbn]; }
+  return 0.0;
+}
+
+fn store_row(row: u32, col_base: u32, values: vec4<f32>) {
+  if (row >= p.m) { return; }
+  for (var i = 0u; i < 4u; i++) {
+    let col = col_base + i;
+    if (col < p.n) {
+      var v = values[i];
+      if (p.has_bias != 0u) { v += bias[col]; }
+      c[row * p.n + col] = activate(v, p.act);
     }
-    c[row * p.n + col] = activate(value, p.act);
   }
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(workgroup_id) wg: vec3<u32>,
+        @builtin(local_invocation_id) lid: vec3<u32>) {
+  let row_base = wg.y * 32u + lid.y * 4u;
+  let col_base = wg.x * 32u + lid.x * 4u;
+  acc0 = vec4<f32>(0.0);
+  acc1 = vec4<f32>(0.0);
+  acc2 = vec4<f32>(0.0);
+  acc3 = vec4<f32>(0.0);
+
+  let blocks = (p.k + BLOCK_DEPTH - 1u) / BLOCK_DEPTH;
+  for (var blk = 0u; blk < blocks; blk++) {
+    let k_base = blk * BLOCK_DEPTH;
+    for (var s = 0u; s < 4u; s++) {
+      let ak = lid.x * 4u + s;
+      let ka = k_base + ak;
+      block_a[ak * 8u + lid.y] = vec4<f32>(
+          a_at(row_base + 0u, ka), a_at(row_base + 1u, ka),
+          a_at(row_base + 2u, ka), a_at(row_base + 3u, ka));
+
+      let bk = lid.y * 4u + s;
+      let kb = k_base + bk;
+      block_b[bk * 8u + lid.x] = vec4<f32>(
+          b_at(kb, col_base + 0u), b_at(kb, col_base + 1u),
+          b_at(kb, col_base + 2u), b_at(kb, col_base + 3u));
+    }
+    workgroupBarrier();
+    accumulate_block(lid);
+    workgroupBarrier();
+  }
+
+  store_row(row_base + 0u, col_base, acc0);
+  store_row(row_base + 1u, col_base, acc1);
+  store_row(row_base + 2u, col_base, acc2);
+  store_row(row_base + 3u, col_base, acc3);
 }
 )";
 

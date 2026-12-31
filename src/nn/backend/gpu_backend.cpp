@@ -666,7 +666,7 @@ bool download(const DeviceArray &array, float *destination, std::size_t count) {
 DeviceArray gemm(const DeviceArray &a, const DeviceArray &b, const DeviceArray *bias, std::size_t m,
                  std::size_t n, std::size_t k, std::size_t sam, std::size_t sak, std::size_t sbk,
                  std::size_t sbn, Act act) {
-  if (!usable() || tiles_for(m) > kMaxWorkgroupsPerDimension)
+  if (!usable() || blocks_for(m) > kMaxWorkgroupsPerDimension)
     return {};
   KernelParams p;
   p.m = m;
@@ -681,7 +681,7 @@ DeviceArray gemm(const DeviceArray &a, const DeviceArray &b, const DeviceArray *
 
   const DeviceArray no_bias = bias ? DeviceArray() : placeholder_array();
   DeviceArray c = make_array(m * n);
-  if (!launch("gemm", kGemm, p, {&a, &b, bias ? bias : &no_bias, &c}, tiles_for(n), tiles_for(m)))
+  if (!launch("gemm", kGemm, p, {&a, &b, bias ? bias : &no_bias, &c}, blocks_for(n), blocks_for(m)))
     return {};
   return c;
 }
