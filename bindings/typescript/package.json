@@ -1,6 +1,6 @@
 {
   "name": "nnw",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "TypeScript bindings for NNW neural network library",
   "type": "module",
   "main": "dist/index.js",

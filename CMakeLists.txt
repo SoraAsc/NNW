@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(NeuralWrapper VERSION 0.6.0 LANGUAGES C CXX)
+project(NeuralWrapper VERSION 0.7.0 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
