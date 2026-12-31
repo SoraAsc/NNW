@@ -1,6 +1,6 @@
 BasedOnStyle: LLVM
 ColumnLimit: 100
-AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
 AllowShortLoopsOnASingleLine: true
 ---
 Language: CSharp

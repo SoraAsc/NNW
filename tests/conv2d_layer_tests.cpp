@@ -123,10 +123,8 @@ int check_training(bool use_adamw) {
   const Tensor target = nnw::conv2d(input, teacher_weights, teacher_bias);
   MSELoss loss;
   std::unique_ptr<Optimizer> optimizer;
-  if (use_adamw)
-    optimizer = std::make_unique<AdamW>(model, 0.03f, 0.9f, 0.999f, 1e-8f, 0.0f);
-  else
-    optimizer = std::make_unique<SGD>(model, 0.1f);
+  if (use_adamw) optimizer = std::make_unique<AdamW>(model, 0.03f, 0.9f, 0.999f, 1e-8f, 0.0f);
+  else optimizer = std::make_unique<SGD>(model, 0.1f);
   TrainerConfig config;
   config.batch_size = 2;
   config.shuffle = false;

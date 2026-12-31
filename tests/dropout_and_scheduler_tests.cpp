@@ -32,10 +32,8 @@ int test_dropout_eval_and_train() {
   Tensor train_out = drop.forward(input);
   size_t zeros = 0, scaled = 0;
   for (size_t i = 0; i < train_out.numel(); ++i) {
-    if (train_out.data()[i] == 0.0f)
-      ++zeros;
-    else if (std::fabs(train_out.data()[i] - 4.0f) < 1e-5f)
-      ++scaled;
+    if (train_out.data()[i] == 0.0f) ++zeros;
+    else if (std::fabs(train_out.data()[i] - 4.0f) < 1e-5f) ++scaled;
   }
   failures += !check_true(zeros + scaled == input.numel(), "Dropout outputs only 0 or scaled");
   failures += !check_true(zeros > 40 && scaled > 40, "Dropout drops roughly half of activations");

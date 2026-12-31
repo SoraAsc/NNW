@@ -57,8 +57,7 @@ void FlattenLayer::materialize_host_caches() {
   input_cache = Tensor(dev_shape);
   if (nnw::backend::gpu::download(dev_in, input_cache.data(), input_cache.numel()))
     host_stale = false;
-  else
-    input_cache = Tensor();
+  else input_cache = Tensor();
 }
 
 // Flatten has no trainable parameters, so optimizer updates and zero_grad are no-ops.

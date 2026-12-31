@@ -78,8 +78,7 @@ static std::vector<size_t> resolve_shape(const std::vector<size_t> &new_shape, s
       if (infer_idx != new_shape.size())
         throw std::invalid_argument("reshape: only one dimension may be -1");
       infer_idx = i;
-    } else
-      known_prod *= new_shape[i];
+    } else known_prod *= new_shape[i];
   }
 
   std::vector<size_t> resolved = new_shape;

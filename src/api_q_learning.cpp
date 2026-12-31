@@ -168,10 +168,8 @@ void rl_set_agent_policy(RL_Agent *agent, RL_PolicyType policy_type, float epsil
   }
   try {
     std::unique_ptr<Policy> policy;
-    if (policy_type == RL_POLICY_GREEDY)
-      policy = std::make_unique<GreedyPolicy>();
-    else
-      policy = std::make_unique<EpsilonGreedyPolicy>(epsilon);
+    if (policy_type == RL_POLICY_GREEDY) policy = std::make_unique<GreedyPolicy>();
+    else policy = std::make_unique<EpsilonGreedyPolicy>(epsilon);
     agent->impl->set_policy(std::move(policy));
     agent->current_eps = std::clamp(static_cast<double>(epsilon), 0.0, 1.0);
   } catch (const std::exception &e) {

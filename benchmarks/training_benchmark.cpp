@@ -7,14 +7,14 @@
 #include <cstdlib>
 #include <iostream>
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   int iterations = 100;
   if (argc > 2) {
     std::cerr << "Usage: nn_training_benchmark [iterations]\n";
     return 1;
   }
   if (argc == 2) {
-    char* end = nullptr;
+    char *end = nullptr;
     const long parsed = std::strtol(argv[1], &end, 10);
     if (*argv[1] == '\0' || *end != '\0' || parsed <= 0 || parsed > 1000000L) {
       std::cerr << "Iterations must be an integer between 1 and 1000000\n";
@@ -58,8 +58,7 @@ int main(int argc, char** argv) {
 #endif
   std::cout << ")\n"
             << "backend=cpu operation=dense_train_step batch=" << batch_size
-            << " input=" << input_size << " hidden=" << hidden_size
-            << " output=" << output_size << " samples_per_second="
-            << (samples / (elapsed_ms / 1000.0)) << " time_ms=" << elapsed_ms
-            << " checksum=" << checksum << '\n';
+            << " input=" << input_size << " hidden=" << hidden_size << " output=" << output_size
+            << " samples_per_second=" << (samples / (elapsed_ms / 1000.0))
+            << " time_ms=" << elapsed_ms << " checksum=" << checksum << '\n';
 }

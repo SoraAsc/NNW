@@ -20,10 +20,8 @@ static int train_with_optimizer(bool adamw) {
   }
   MSELoss loss;
   std::unique_ptr<Optimizer> optimizer;
-  if (adamw)
-    optimizer = std::make_unique<AdamW>(model, 0.05f);
-  else
-    optimizer = std::make_unique<SGD>(model, 0.05f);
+  if (adamw) optimizer = std::make_unique<AdamW>(model, 0.05f);
+  else optimizer = std::make_unique<SGD>(model, 0.05f);
   TrainerConfig config;
   config.epochs = 100;
   config.batch_size = 2;
