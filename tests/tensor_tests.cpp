@@ -106,5 +106,28 @@ int main() {
     }
   }
 
+  // Verify SIMD log accuracy across several orders of magnitude + epsilon clamping.
+  std::vector<float> log_in = {0.0f, 1e-6f, 0.01f, 0.25f, 0.5f, 1.0f, 2.7182818f, 10.0f, 1000.0f};
+  Tensor log_out = Tensor::log(Tensor(log_in, {1, log_in.size()}));
+  for (size_t i = 0; i < log_in.size(); ++i) {
+    const float ref = std::log(std::max(log_in[i], 1e-8f));
+    failures += !check_close(log_out.data()[i], ref, 1e-5f, "Tensor::log SIMD accuracy");
+  }
+
+  // Verify SIMD 4x4 transpose + tail paths on non-multiple-of-4 dimensions.
+  for (size_t rows : {1, 3, 4, 7, 19}) {
+    for (size_t cols : {1, 3, 4, 7, 19}) {
+      std::vector<float> src(rows * cols);
+      for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<float>(i);
+      Tensor t = Tensor::transpose(Tensor(src, {rows, cols}));
+      for (size_t r = 0; r < rows; ++r) {
+        for (size_t c = 0; c < cols; ++c) {
+          failures += !check_close(t.data()[c * rows + r], src[r * cols + c], 0.0f,
+                                   "Tensor::transpose matches reference");
+        }
+      }
+    }
+  }
+
   return finish_tests(failures);
 }

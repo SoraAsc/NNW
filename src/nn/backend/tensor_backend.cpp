@@ -185,11 +185,21 @@ float sum(const float *input, std::size_t count) {
 }
 
 void exp(const float *input, float *out, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) out[i] = std::exp(input[i]);
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  for (; i + 4 <= count; i += 4) _mm_storeu_ps(out + i, simd::exp_ps(_mm_loadu_ps(input + i)));
+#endif
+  for (; i < count; ++i) out[i] = std::exp(input[i]);
 }
 
 void log(const float *input, float *out, std::size_t count, float epsilon) {
-  for (std::size_t i = 0; i < count; ++i) out[i] = std::log(std::max(input[i], epsilon));
+  std::size_t i = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+  const __m128 eps_vec = _mm_set1_ps(epsilon);
+  for (; i + 4 <= count; i += 4)
+    _mm_storeu_ps(out + i, simd::log_ps(_mm_max_ps(_mm_loadu_ps(input + i), eps_vec)));
+#endif
+  for (; i < count; ++i) out[i] = std::log(std::max(input[i], epsilon));
 }
 
 void clamp(const float *input, float *out, std::size_t count, float min_value, float max_value) {
@@ -280,23 +290,44 @@ void sum_last_dim(const float *input, float *out, std::size_t rows, std::size_t 
 }
 
 void softmax(const float *input, float *out, std::size_t rows, std::size_t columns) {
+  if (columns == 0) return;
   for (std::size_t row_index = 0; row_index < rows; ++row_index) {
     const float *row = input + row_index * columns;
     float *result = out + row_index * columns;
-    if (columns == 0) continue;
 
     float row_max = row[0];
-    for (std::size_t column = 1; column < columns; ++column)
-      row_max = std::max(row_max, row[column]);
+    std::size_t col = 1;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+    if (columns >= 4) {
+      __m128 max_vec = _mm_loadu_ps(row);
+      for (col = 4; col + 4 <= columns; col += 4)
+        max_vec = _mm_max_ps(max_vec, _mm_loadu_ps(row + col));
+      alignas(16) float lanes[4];
+      _mm_store_ps(lanes, max_vec);
+      row_max = std::max(std::max(lanes[0], lanes[1]), std::max(lanes[2], lanes[3]));
+    }
+#endif
+    for (; col < columns; ++col) row_max = std::max(row_max, row[col]);
 
     float sum_exp = 0.0f;
-    for (std::size_t column = 0; column < columns; ++column) {
-      result[column] = std::exp(row[column] - row_max);
-      sum_exp += result[column];
+    col = 0;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+    const __m128 max_broadcast = _mm_set1_ps(row_max);
+    __m128 sum_vec = _mm_setzero_ps();
+    for (; col + 4 <= columns; col += 4) {
+      const __m128 e = simd::exp_ps(_mm_sub_ps(_mm_loadu_ps(row + col), max_broadcast));
+      _mm_storeu_ps(result + col, e);
+      sum_vec = _mm_add_ps(sum_vec, e);
+    }
+    sum_exp = simd::horizontal_sum_ps(sum_vec);
+#endif
+    for (; col < columns; ++col) {
+      result[col] = std::exp(row[col] - row_max);
+      sum_exp += result[col];
     }
 
-    float inv_sum = 1.0f / sum_exp;
-    for (std::size_t column = 0; column < columns; ++column) result[column] *= inv_sum;
+    const float inv_sum = 1.0f / sum_exp;
+    mul_scalar(result, inv_sum, result, columns);
   }
 }
 
@@ -323,17 +354,33 @@ void sub_scalar_inplace(float *values, float scalar, std::size_t count) {
 }
 
 void transpose(const float *input, float *out, std::size_t rows, std::size_t columns) {
-  const std::size_t BLOCK_SIZE = 16;
-
-  for (std::size_t r = 0; r < rows; r += BLOCK_SIZE) {
-    for (std::size_t c = 0; c < columns; c += BLOCK_SIZE) {
-      std::size_t max_r = std::min(r + BLOCK_SIZE, rows);
-      std::size_t max_c = std::min(c + BLOCK_SIZE, columns);
-
-      for (std::size_t i = r; i < max_r; ++i) {
-        for (std::size_t j = c; j < max_c; ++j) {
-          out[j * rows + i] = input[i * columns + j];
+  constexpr std::size_t kBlock = 16;
+  for (std::size_t r = 0; r < rows; r += kBlock) {
+    for (std::size_t c = 0; c < columns; c += kBlock) {
+      const std::size_t max_r = std::min(r + kBlock, rows);
+      const std::size_t max_c = std::min(c + kBlock, columns);
+      std::size_t i = r;
+#if defined(NNW_ENABLE_SIMD) && defined(__SSE2__)
+      for (; i + 4 <= max_r; i += 4) {
+        std::size_t j = c;
+        for (; j + 4 <= max_c; j += 4) {
+          __m128 r0 = _mm_loadu_ps(input + (i + 0) * columns + j);
+          __m128 r1 = _mm_loadu_ps(input + (i + 1) * columns + j);
+          __m128 r2 = _mm_loadu_ps(input + (i + 2) * columns + j);
+          __m128 r3 = _mm_loadu_ps(input + (i + 3) * columns + j);
+          _MM_TRANSPOSE4_PS(r0, r1, r2, r3);
+          _mm_storeu_ps(out + (j + 0) * rows + i, r0);
+          _mm_storeu_ps(out + (j + 1) * rows + i, r1);
+          _mm_storeu_ps(out + (j + 2) * rows + i, r2);
+          _mm_storeu_ps(out + (j + 3) * rows + i, r3);
         }
+        for (; j < max_c; ++j) {
+          for (std::size_t ii = i; ii < i + 4; ++ii) out[j * rows + ii] = input[ii * columns + j];
+        }
+      }
+#endif
+      for (; i < max_r; ++i) {
+        for (std::size_t j = c; j < max_c; ++j) out[j * rows + i] = input[i * columns + j];
       }
     }
   }

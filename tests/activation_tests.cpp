@@ -42,6 +42,19 @@ int test_sigmoid() {
     const float expected = values.data()[i] * (1.0f - values.data()[i]);
     failures += !check_close(grad.data()[i], expected, 1e-6f, "Sigmoid backward");
   }
+
+  // Sweep SIMD + tail accuracy across [-20, 20] and extreme underflow.
+  std::vector<float> sweep;
+  for (int i = -200; i <= 200; ++i) sweep.push_back(static_cast<float>(i) * 0.1f);
+  sweep.push_back(-100.0f);
+  Tensor curve(sweep, {1, sweep.size()});
+  sigmoid->forward(curve);
+  float worst = 0.0f;
+  for (size_t i = 0; i < sweep.size(); ++i) {
+    const float ref = 1.0f / (1.0f + std::exp(-sweep[i]));
+    worst = std::max(worst, std::fabs(curve.data()[i] - ref));
+  }
+  failures += !check_close(worst, 0.0f, 1e-6f, "Sigmoid SIMD accuracy");
   return failures;
 }
 
