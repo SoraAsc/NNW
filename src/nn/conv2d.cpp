@@ -10,14 +10,12 @@
 namespace {
 
 size_t output_extent(size_t input, size_t kernel, size_t padding, size_t stride) {
-  if (stride == 0)
-    throw std::invalid_argument("Conv2D stride must be positive");
+  if (stride == 0) throw std::invalid_argument("Conv2D stride must be positive");
   if (padding > (std::numeric_limits<size_t>::max() - input) / 2)
     throw std::length_error("Conv2D padded dimension overflows size_t");
 
   const size_t padded = input + 2 * padding;
-  if (kernel > padded)
-    throw std::invalid_argument("Conv2D kernel exceeds the padded input");
+  if (kernel > padded) throw std::invalid_argument("Conv2D kernel exceeds the padded input");
   return (padded - kernel) / stride + 1;
 }
 
@@ -41,11 +39,9 @@ Conv2DGeometry geometry_for(const Tensor &input, const Tensor &weights,
   if (input.shape().size() != 4 || weights.shape().size() != 4)
     throw std::invalid_argument("Conv2D expects rank-4 input and weights");
   for (size_t dimension : input.shape())
-    if (dimension == 0)
-      throw std::invalid_argument("Conv2D input dimensions must be positive");
+    if (dimension == 0) throw std::invalid_argument("Conv2D input dimensions must be positive");
   for (size_t dimension : weights.shape())
-    if (dimension == 0)
-      throw std::invalid_argument("Conv2D weight dimensions must be positive");
+    if (dimension == 0) throw std::invalid_argument("Conv2D weight dimensions must be positive");
 
   const auto &shape = input.shape();
   const size_t batch = shape[0], channels = shape[1], height = shape[2], width = shape[3];
@@ -108,18 +104,15 @@ void extract_patch_columns(const float *sample, float *columns, size_t channels,
           const size_t input_y = padded_y - options.padding_height;
           const size_t input_x = first * options.stride_width + kernel_x - options.padding_width;
           const float *source = sample + (channel * height + input_y) * width + input_x;
-          if (first != 0)
-            std::fill_n(destination, first, 0.0f);
-          if (end != output_width)
-            std::fill(destination + end, destination + output_width, 0.0f);
+          if (first != 0) std::fill_n(destination, first, 0.0f);
+          if (end != output_width) std::fill(destination + end, destination + output_width, 0.0f);
           destination += first;
 
           if (options.stride_width == 1) {
             // Contiguous rows use the standard library's optimized bulk copy.
             std::copy_n(source, count, destination);
           } else {
-            for (size_t x = 0; x < count; ++x)
-              destination[x] = source[x * options.stride_width];
+            for (size_t x = 0; x < count; ++x) destination[x] = source[x * options.stride_width];
           }
         }
       }
@@ -138,24 +131,21 @@ void accumulate_patch_gradients(const float *columns, float *grad_input,
     for (size_t kernel_y = 0; kernel_y < kernel_height; ++kernel_y) {
       for (size_t kernel_x = 0; kernel_x < kernel_width; ++kernel_x) {
         const auto [first, end] = valid_columns(kernel_x, width, output_width, options);
-        if (end <= first)
-          continue;
+        if (end <= first) continue;
         const size_t count = end - first;
         const size_t filter_offset = (channel * kernel_height + kernel_y) * kernel_width + kernel_x;
         const float *row = columns + filter_offset * positions;
         const size_t input_x = first * options.stride_width + kernel_x - options.padding_width;
         for (size_t y = 0; y < output_height; ++y) {
           const size_t padded_y = y * options.stride_height + kernel_y;
-          if (padded_y < options.padding_height || padded_y >= input_end_y)
-            continue;
+          if (padded_y < options.padding_height || padded_y >= input_end_y) continue;
           const size_t input_y = padded_y - options.padding_height;
           float *destination = grad_input + (channel * height + input_y) * width + input_x;
           const float *source = row + y * output_width + first;
           if (options.stride_width == 1) {
             nnw::backend::cpu::add(destination, source, destination, count);
           } else {
-            for (size_t x = 0; x < count; ++x)
-              destination[x * options.stride_width] += source[x];
+            for (size_t x = 0; x < count; ++x) destination[x * options.stride_width] += source[x];
           }
         }
       }
@@ -165,13 +155,11 @@ void accumulate_patch_gradients(const float *columns, float *grad_input,
 
 } // namespace
 
-
 namespace {
 nnw::backend::gpu::Conv2DShape gpu_shape(const Conv2DGeometry &g, const nnw::Conv2DOptions &o) {
-  return {g.batch,          g.channels,      g.height,        g.width,
-          g.filters,        g.kernel_height, g.kernel_width,  g.output_height,
-          g.output_width,   o.stride_height, o.stride_width,  o.padding_height,
-          o.padding_width};
+  return {g.batch,         g.channels,       g.height,        g.width,        g.filters,
+          g.kernel_height, g.kernel_width,   g.output_height, g.output_width, o.stride_height,
+          o.stride_width,  o.padding_height, o.padding_width};
 }
 } // namespace
 
@@ -248,9 +236,12 @@ Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Te
   const bool use_input_directly = geometry.uses_input_directly(options);
   Tensor columns({use_input_directly ? 0 : filter_size, positions});
   Tensor transposed_patches({positions, filter_size});
-  Tensor transposed_weights({filter_size, filters});
+  Tensor transposed_weights;
+  if (need_input_grad) {
+    transposed_weights = Tensor({filter_size, filters});
+    backend::cpu::transpose(weights.data(), transposed_weights.data(), filters, filter_size);
+  }
   Tensor sample_grad_weights({filters, filter_size});
-  backend::cpu::transpose(weights.data(), transposed_weights.data(), filters, filter_size);
   grad_weights.zero();
   grad_bias.zero();
 
