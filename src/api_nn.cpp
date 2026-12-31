@@ -4,6 +4,7 @@
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/layer_norm_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
 #include "nn/loss/binary_cross_entropy_loss.h"
 #include "nn/loss/mse_loss.h"
@@ -162,6 +163,17 @@ void nn_add_flatten(NN_Model *model) {
   nn_clear_last_error();
   try {
     append_layer(model, std::make_unique<FlattenLayer>());
+  } catch (const std::exception &e) {
+    set_error(e.what());
+  }
+}
+void nn_add_layer_norm(NN_Model *model, float epsilon) {
+  nn_clear_last_error();
+  try {
+    if (!model) throw std::invalid_argument("Model is null");
+    const auto shape = model->impl.infer_output_shape(model->input_shape);
+    if (shape.size() != 1) throw std::invalid_argument("LayerNorm requires 1-D vector input");
+    append_layer(model, std::make_unique<LayerNormLayer>(shape[0], epsilon));
   } catch (const std::exception &e) {
     set_error(e.what());
   }

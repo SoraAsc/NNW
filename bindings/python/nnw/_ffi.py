@@ -293,3 +293,5 @@ lib.nn_add_max_pool2d.argtypes = [ctypes.c_void_p] + [ctypes.c_size_t] * 4
 lib.nn_add_max_pool2d.restype = None
 lib.nn_add_flatten.argtypes = [ctypes.c_void_p]
 lib.nn_add_flatten.restype = None
+lib.nn_add_layer_norm.argtypes = [ctypes.c_void_p, ctypes.c_float]
+lib.nn_add_layer_norm.restype = None

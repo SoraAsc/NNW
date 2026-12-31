@@ -171,6 +171,11 @@ namespace NNW.Core.NN
             AddNativeLayer(NNInterop.nn_add_flatten);
         }
 
+        public void AddLayerNorm(float epsilon = 1e-5f)
+        {
+            AddNativeLayer(ptr => NNInterop.nn_add_layer_norm(ptr, epsilon));
+        }
+
         public void AddDense(uint units, Activation activation)
         {
             ThrowIfDisposed();

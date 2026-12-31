@@ -44,6 +44,7 @@ API void nn_add_conv2d(NN_Model *model, size_t filters, size_t kernel_height, si
 API void nn_add_max_pool2d(NN_Model *model, size_t kernel_height, size_t kernel_width,
                            size_t stride_height, size_t stride_width);
 API void nn_add_flatten(NN_Model *model);
+API void nn_add_layer_norm(NN_Model *model, float epsilon);
 API void nn_free_model(NN_Model *model);
 API void nn_add_dense(NN_Model *model, size_t units, NNW_Activation act);
 API const char *nn_get_last_error(void);

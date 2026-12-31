@@ -71,6 +71,11 @@ class Flatten:
 
 
 @dataclass(frozen=True)
+class LayerNorm:
+    epsilon: float = 1e-5
+
+
+@dataclass(frozen=True)
 class SGD:
     learning_rate: float = 1e-2
 
@@ -239,7 +244,7 @@ class Sequential:
         return int(_ffi.lib.nn_get_output_dim(self._handle))
 
     def add(self, layer: Dense | Conv2D | MaxPool2D | Flatten) -> Sequential:
-        if not isinstance(layer, (Dense, Conv2D, MaxPool2D, Flatten)):
+        if not isinstance(layer, (Dense, Conv2D, MaxPool2D, Flatten, LayerNorm)):
             raise TypeError("Unsupported layer type")
         if self._trainer is not None:
             raise RuntimeError("Cannot add layers after compile()")
@@ -251,6 +256,8 @@ class Sequential:
                                  *layer.stride, *layer.padding, int(layer.activation))
         elif isinstance(layer, MaxPool2D):
             _ffi.lib.nn_add_max_pool2d(self._handle, *layer.kernel_size, *layer.stride)
+        elif isinstance(layer, LayerNorm):
+            _ffi.lib.nn_add_layer_norm(self._handle, float(layer.epsilon))
         else:
             _ffi.lib.nn_add_flatten(self._handle)
         if _ffi.lib.nn_get_last_error():
@@ -268,6 +275,9 @@ class Sequential:
 
     def flatten(self):
         return self.add(Flatten())
+
+    def layer_norm(self, epsilon: float = 1e-5):
+        return self.add(LayerNorm(epsilon))
 
     def _input_array(self, inputs):
         values = np.asarray(inputs, dtype=np.float32)

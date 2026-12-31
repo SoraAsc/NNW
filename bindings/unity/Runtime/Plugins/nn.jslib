@@ -307,6 +307,12 @@ mergeInto(LibraryManager.library, {
     NNState.module._nn_add_flatten(model);
   },
 
+  nn_add_layer_norm__sig: 'vif',
+  nn_add_layer_norm__deps: ['$NNState'],
+  nn_add_layer_norm: function (model, epsilon) {
+    NNState.module._nn_add_layer_norm(model, epsilon);
+  },
+
   nn_free_model__sig: 'vi',
   nn_free_model__deps: ['$NNState'],
   nn_free_model: function (model) {

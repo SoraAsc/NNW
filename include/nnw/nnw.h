@@ -3,6 +3,7 @@
 #include "nn/layers/conv2d_layer.h"
 #include "nn/layers/dense_layer.h"
 #include "nn/layers/flatten_layer.h"
+#include "nn/layers/layer_norm_layer.h"
 #include "nn/layers/max_pool2d_layer.h"
 #include "nn/loss/loss.h"
 #include "nn/model.h"
@@ -94,6 +95,11 @@ public:
   }
 
   Model &add_flatten() { return append(std::make_unique<::FlattenLayer>()); }
+  Model &add_layer_norm(float epsilon = 1e-5f) {
+    const auto shape = m_model.infer_output_shape(m_input_shape);
+    if (shape.size() != 1) throw std::invalid_argument("LayerNorm requires 1-D vector input");
+    return append(std::make_unique<::LayerNormLayer>(shape[0], epsilon));
+  }
 
   Model &add_max_pool2d(size_t kernel_size = 2) { return add_max_pool2d(kernel_size, kernel_size); }
 

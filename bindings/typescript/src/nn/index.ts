@@ -123,6 +123,13 @@ export class NeuralNetwork {
     return this;
   }
 
+  addLayerNorm(epsilon = 1e-5): this {
+    this.assertAlive();
+    this.wasm.raw._nn_add_layer_norm(this.handle, epsilon);
+    this.throwIfNativeError("Could not add LayerNorm layer");
+    return this;
+  }
+
   get inputDim(): number {
     this.assertAlive();
     return this.wasm.raw._nn_get_input_dim(this.handle);

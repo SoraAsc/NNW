@@ -18,6 +18,7 @@ export interface EmscriptenModuleLike {
     sh: number, sw: number, ph: number, pw: number, activation: number) => void;
   _nn_add_max_pool2d: (model: number, kh: number, kw: number, sh: number, sw: number) => void;
   _nn_add_flatten: (model: number) => void;
+  _nn_add_layer_norm: (model: number, epsilon: number) => void;
   _nn_add_dense: (model: number, units: number, activation: number) => void;
   _nn_get_input_dim: (model: number) => number;
   _nn_get_output_dim: (model: number) => number;
