@@ -1,8 +1,0 @@
-[
-  "nn_predict",
-  "nn_train_fit",
-  "rl_ppo_collect_step",
-  "rl_ppo_train",
-  "nn_materialize",
-  "nn_gpu_init"
-]
