@@ -1,5 +1,7 @@
 BasedOnStyle: LLVM
 ColumnLimit: 100
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
 ---
 Language: CSharp
 BasedOnStyle: Microsoft
