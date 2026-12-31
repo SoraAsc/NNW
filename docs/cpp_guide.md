@@ -87,7 +87,7 @@ auto predictions = restored.predict(inputs);
 `Flatten` preserva a ordem dos elementos e transforma os mapas da convolução em
 um vetor por amostra. A construção rejeita uma camada densa ligada diretamente
 a uma saída espacial. A forma passo a passo usa `nnw::Model({1, 28, 28})`,
-`add_conv2d`, `add_max_pool2d`, `add_flatten` e `add_dense`.
+`add_conv2d`, `add_max_pool2d`, `add_flatten`, `add_layer_norm` e `add_dense`.
 
 `max_pool2d(2, 2)` escolhe o maior valor de cada janela `2×2`, com stride `2×2`.
 Para outro passo, use `max_pool2d(altura, largura, stride_altura, stride_largura)`.

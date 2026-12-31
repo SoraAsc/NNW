@@ -80,7 +80,7 @@ model.AddDense(1, Activation.SIGMOID);
 
 Treino e predição recebem `float[batch, features]`. Organize cada amostra por canal, linha e coluna.
 
-Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. Modelos CNN podem ser salvos e carregados entre as linguagens.
+Conv2D usa stride 1 e padding zero por padrão. MaxPool2D usa janelas válidas, com stride igual ao tamanho da janela. Flatten transforma a saída espacial em um vetor para Dense. `model.AddLayerNorm(epsilon)` normaliza vetores 1D com `gamma` e `beta` aprendíveis. Modelos CNN podem ser salvos e carregados entre as linguagens.
 
 ## GPU (opcional)
 

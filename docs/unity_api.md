@@ -64,6 +64,7 @@ using var model = Model.Create(1, 28, 28);
 model.AddConv2D(8, 3, 3, Activation.RELU);
 model.AddMaxPool2D(2);
 model.AddFlatten();
+model.AddLayerNorm(); // opcional para vetores 1D
 model.AddDense(1, Activation.SIGMOID);
 ```
 
