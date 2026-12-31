@@ -81,8 +81,10 @@ void AdamW::step() {
   const float one_minus_beta1 = 1.0f - m_beta1;
   const float one_minus_beta2 = 1.0f - m_beta2;
   // bias correction denominators
-  const float bias_correction1 = 1.0f - std::pow(m_beta1, (double)m_t);
-  const float bias_correction2 = 1.0f - std::pow(m_beta2, (double)m_t);
+  const float bias_correction1 =
+      static_cast<float>(1.0 - std::pow(static_cast<double>(m_beta1), static_cast<double>(m_t)));
+  const float bias_correction2 =
+      static_cast<float>(1.0 - std::pow(static_cast<double>(m_beta2), static_cast<double>(m_t)));
 
   for (const auto &layer_ptr : m_model.layers()) {
     auto *layer = layer_ptr.get();

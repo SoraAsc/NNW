@@ -73,10 +73,20 @@ private:
     std::size_t target = std::thread::hardware_concurrency();
     if (target == 0) target = 1;
     target = std::min<std::size_t>(target, 8);
+#if defined(_MSC_VER)
+    char *env_buf = nullptr;
+    std::size_t env_len = 0;
+    if (_dupenv_s(&env_buf, &env_len, "NNW_THREADS") == 0 && env_buf) {
+      const long parsed = std::strtol(env_buf, nullptr, 10);
+      if (parsed >= 1 && parsed <= 64) target = static_cast<std::size_t>(parsed);
+      std::free(env_buf);
+    }
+#else
     if (const char *env = std::getenv("NNW_THREADS")) {
       const long parsed = std::strtol(env, nullptr, 10);
       if (parsed >= 1 && parsed <= 64) target = static_cast<std::size_t>(parsed);
     }
+#endif
     for (std::size_t i = 1; i < target; ++i) {
       m_workers.emplace_back([this]() { worker_loop(); });
     }
