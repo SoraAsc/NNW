@@ -15,122 +15,113 @@ static bool avx_fma_available() {
   return available;
 }
 
-// Computes C[m, n] = A[m, k] @ B[k, n] (+ optional per-row bias).
-// Accumulates a 4x16 tile of C in YMM registers across the full k dimension so C is written
-// once and each loaded B vector is reused across 4 rows of A.
+NNW_AVX_TARGET static void matmul_4rows_avx_fma(const float *a, const float *b, float *out,
+                                                std::size_t k, std::size_t n,
+                                                const float *row_bias) {
+  const float *a0 = a + 0 * k, *a1 = a + 1 * k, *a2 = a + 2 * k, *a3 = a + 3 * k;
+  float *c0 = out + 0 * n, *c1 = out + 1 * n, *c2 = out + 2 * n, *c3 = out + 3 * n;
+
+  const float b0 = row_bias ? row_bias[0] : 0.0f;
+  const float b1 = row_bias ? row_bias[1] : 0.0f;
+  const float b2 = row_bias ? row_bias[2] : 0.0f;
+  const float b3 = row_bias ? row_bias[3] : 0.0f;
+  const __m256 init0 = _mm256_set1_ps(b0), init1 = _mm256_set1_ps(b1);
+  const __m256 init2 = _mm256_set1_ps(b2), init3 = _mm256_set1_ps(b3);
+
+  std::size_t j = 0;
+  for (; j + 16 <= n; j += 16) {
+    __m256 acc0_lo = init0, acc0_hi = init0;
+    __m256 acc1_lo = init1, acc1_hi = init1;
+    __m256 acc2_lo = init2, acc2_hi = init2;
+    __m256 acc3_lo = init3, acc3_hi = init3;
+
+    for (std::size_t p = 0; p < k; ++p) {
+      const float *b_row = b + p * n + j;
+      const __m256 b_lo = _mm256_loadu_ps(b_row);
+      const __m256 b_hi = _mm256_loadu_ps(b_row + 8);
+
+      const __m256 v0 = _mm256_set1_ps(a0[p]);
+      acc0_lo = _mm256_fmadd_ps(v0, b_lo, acc0_lo);
+      acc0_hi = _mm256_fmadd_ps(v0, b_hi, acc0_hi);
+
+      const __m256 v1 = _mm256_set1_ps(a1[p]);
+      acc1_lo = _mm256_fmadd_ps(v1, b_lo, acc1_lo);
+      acc1_hi = _mm256_fmadd_ps(v1, b_hi, acc1_hi);
+
+      const __m256 v2 = _mm256_set1_ps(a2[p]);
+      acc2_lo = _mm256_fmadd_ps(v2, b_lo, acc2_lo);
+      acc2_hi = _mm256_fmadd_ps(v2, b_hi, acc2_hi);
+
+      const __m256 v3 = _mm256_set1_ps(a3[p]);
+      acc3_lo = _mm256_fmadd_ps(v3, b_lo, acc3_lo);
+      acc3_hi = _mm256_fmadd_ps(v3, b_hi, acc3_hi);
+    }
+
+    _mm256_storeu_ps(c0 + j, acc0_lo);
+    _mm256_storeu_ps(c0 + j + 8, acc0_hi);
+    _mm256_storeu_ps(c1 + j, acc1_lo);
+    _mm256_storeu_ps(c1 + j + 8, acc1_hi);
+    _mm256_storeu_ps(c2 + j, acc2_lo);
+    _mm256_storeu_ps(c2 + j + 8, acc2_hi);
+    _mm256_storeu_ps(c3 + j, acc3_lo);
+    _mm256_storeu_ps(c3 + j + 8, acc3_hi);
+  }
+
+  for (; j + 8 <= n; j += 8) {
+    __m256 acc0 = init0, acc1 = init1, acc2 = init2, acc3 = init3;
+    for (std::size_t p = 0; p < k; ++p) {
+      const __m256 b_vec = _mm256_loadu_ps(b + p * n + j);
+      acc0 = _mm256_fmadd_ps(_mm256_set1_ps(a0[p]), b_vec, acc0);
+      acc1 = _mm256_fmadd_ps(_mm256_set1_ps(a1[p]), b_vec, acc1);
+      acc2 = _mm256_fmadd_ps(_mm256_set1_ps(a2[p]), b_vec, acc2);
+      acc3 = _mm256_fmadd_ps(_mm256_set1_ps(a3[p]), b_vec, acc3);
+    }
+    _mm256_storeu_ps(c0 + j, acc0);
+    _mm256_storeu_ps(c1 + j, acc1);
+    _mm256_storeu_ps(c2 + j, acc2);
+    _mm256_storeu_ps(c3 + j, acc3);
+  }
+
+  for (; j < n; ++j) {
+    float s0 = b0, s1 = b1, s2 = b2, s3 = b3;
+    for (std::size_t p = 0; p < k; ++p) {
+      const float bv = b[p * n + j];
+      s0 += a0[p] * bv;
+      s1 += a1[p] * bv;
+      s2 += a2[p] * bv;
+      s3 += a3[p] * bv;
+    }
+    c0[j] = s0;
+    c1[j] = s1;
+    c2[j] = s2;
+    c3[j] = s3;
+  }
+}
+
+NNW_AVX_TARGET static void matmul_1row_avx_fma(const float *a_row, const float *b, float *out_row,
+                                               std::size_t k, std::size_t n, float bias) {
+  const __m256 init = _mm256_set1_ps(bias);
+  std::size_t j = 0;
+  for (; j + 8 <= n; j += 8) {
+    __m256 acc = init;
+    for (std::size_t p = 0; p < k; ++p)
+      acc = _mm256_fmadd_ps(_mm256_set1_ps(a_row[p]), _mm256_loadu_ps(b + p * n + j), acc);
+    _mm256_storeu_ps(out_row + j, acc);
+  }
+  for (; j < n; ++j) {
+    float sum = bias;
+    for (std::size_t p = 0; p < k; ++p) sum += a_row[p] * b[p * n + j];
+    out_row[j] = sum;
+  }
+}
+
 NNW_AVX_TARGET static void matmul_avx_fma(const float *a, const float *b, float *out, std::size_t m,
                                           std::size_t k, std::size_t n, const float *row_bias) {
   std::size_t i = 0;
-
-  // 4 rows of A at a time (4x16 tile = 8 accumulators + 2 B vectors + 1 A broadcast = 11 YMMs).
-  for (; i + 4 <= m; i += 4) {
-    const float *a0 = a + (i + 0) * k;
-    const float *a1 = a + (i + 1) * k;
-    const float *a2 = a + (i + 2) * k;
-    const float *a3 = a + (i + 3) * k;
-    float *c0 = out + (i + 0) * n;
-    float *c1 = out + (i + 1) * n;
-    float *c2 = out + (i + 2) * n;
-    float *c3 = out + (i + 3) * n;
-
-    const __m256 init0 = _mm256_set1_ps(row_bias ? row_bias[i + 0] : 0.0f);
-    const __m256 init1 = _mm256_set1_ps(row_bias ? row_bias[i + 1] : 0.0f);
-    const __m256 init2 = _mm256_set1_ps(row_bias ? row_bias[i + 2] : 0.0f);
-    const __m256 init3 = _mm256_set1_ps(row_bias ? row_bias[i + 3] : 0.0f);
-
-    std::size_t j = 0;
-    for (; j + 16 <= n; j += 16) {
-      __m256 acc0_lo = init0, acc0_hi = init0;
-      __m256 acc1_lo = init1, acc1_hi = init1;
-      __m256 acc2_lo = init2, acc2_hi = init2;
-      __m256 acc3_lo = init3, acc3_hi = init3;
-
-      for (std::size_t p = 0; p < k; ++p) {
-        const float *b_row = b + p * n + j;
-        const __m256 b_lo = _mm256_loadu_ps(b_row);
-        const __m256 b_hi = _mm256_loadu_ps(b_row + 8);
-
-        const __m256 v0 = _mm256_set1_ps(a0[p]);
-        acc0_lo = _mm256_fmadd_ps(v0, b_lo, acc0_lo);
-        acc0_hi = _mm256_fmadd_ps(v0, b_hi, acc0_hi);
-
-        const __m256 v1 = _mm256_set1_ps(a1[p]);
-        acc1_lo = _mm256_fmadd_ps(v1, b_lo, acc1_lo);
-        acc1_hi = _mm256_fmadd_ps(v1, b_hi, acc1_hi);
-
-        const __m256 v2 = _mm256_set1_ps(a2[p]);
-        acc2_lo = _mm256_fmadd_ps(v2, b_lo, acc2_lo);
-        acc2_hi = _mm256_fmadd_ps(v2, b_hi, acc2_hi);
-
-        const __m256 v3 = _mm256_set1_ps(a3[p]);
-        acc3_lo = _mm256_fmadd_ps(v3, b_lo, acc3_lo);
-        acc3_hi = _mm256_fmadd_ps(v3, b_hi, acc3_hi);
-      }
-
-      _mm256_storeu_ps(c0 + j, acc0_lo);
-      _mm256_storeu_ps(c0 + j + 8, acc0_hi);
-      _mm256_storeu_ps(c1 + j, acc1_lo);
-      _mm256_storeu_ps(c1 + j + 8, acc1_hi);
-      _mm256_storeu_ps(c2 + j, acc2_lo);
-      _mm256_storeu_ps(c2 + j + 8, acc2_hi);
-      _mm256_storeu_ps(c3 + j, acc3_lo);
-      _mm256_storeu_ps(c3 + j + 8, acc3_hi);
-    }
-
-    for (; j + 8 <= n; j += 8) {
-      __m256 acc0 = init0, acc1 = init1, acc2 = init2, acc3 = init3;
-      for (std::size_t p = 0; p < k; ++p) {
-        const __m256 b_vec = _mm256_loadu_ps(b + p * n + j);
-        acc0 = _mm256_fmadd_ps(_mm256_set1_ps(a0[p]), b_vec, acc0);
-        acc1 = _mm256_fmadd_ps(_mm256_set1_ps(a1[p]), b_vec, acc1);
-        acc2 = _mm256_fmadd_ps(_mm256_set1_ps(a2[p]), b_vec, acc2);
-        acc3 = _mm256_fmadd_ps(_mm256_set1_ps(a3[p]), b_vec, acc3);
-      }
-      _mm256_storeu_ps(c0 + j, acc0);
-      _mm256_storeu_ps(c1 + j, acc1);
-      _mm256_storeu_ps(c2 + j, acc2);
-      _mm256_storeu_ps(c3 + j, acc3);
-    }
-
-    for (; j < n; ++j) {
-      float s0 = row_bias ? row_bias[i + 0] : 0.0f;
-      float s1 = row_bias ? row_bias[i + 1] : 0.0f;
-      float s2 = row_bias ? row_bias[i + 2] : 0.0f;
-      float s3 = row_bias ? row_bias[i + 3] : 0.0f;
-      for (std::size_t p = 0; p < k; ++p) {
-        const float bv = b[p * n + j];
-        s0 += a0[p] * bv;
-        s1 += a1[p] * bv;
-        s2 += a2[p] * bv;
-        s3 += a3[p] * bv;
-      }
-      c0[j] = s0;
-      c1[j] = s1;
-      c2[j] = s2;
-      c3[j] = s3;
-    }
-  }
-
-  // Remaining rows (0..3).
-  for (; i < m; ++i) {
-    const float *a_row = a + i * k;
-    float *out_row = out + i * n;
-    const float bias = row_bias ? row_bias[i] : 0.0f;
-    const __m256 init = _mm256_set1_ps(bias);
-
-    std::size_t j = 0;
-    for (; j + 8 <= n; j += 8) {
-      __m256 acc = init;
-      for (std::size_t p = 0; p < k; ++p)
-        acc = _mm256_fmadd_ps(_mm256_set1_ps(a_row[p]), _mm256_loadu_ps(b + p * n + j), acc);
-      _mm256_storeu_ps(out_row + j, acc);
-    }
-    for (; j < n; ++j) {
-      float sum = bias;
-      for (std::size_t p = 0; p < k; ++p) sum += a_row[p] * b[p * n + j];
-      out_row[j] = sum;
-    }
-  }
+  for (; i + 4 <= m; i += 4)
+    matmul_4rows_avx_fma(a + i * k, b, out + i * n, k, n, row_bias ? row_bias + i : nullptr);
+  for (; i < m; ++i)
+    matmul_1row_avx_fma(a + i * k, b, out + i * n, k, n, row_bias ? row_bias[i] : 0.0f);
 }
 #endif
 
