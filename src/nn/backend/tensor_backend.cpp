@@ -6,6 +6,7 @@
 
 #include "nn/backend/gpu_backend.h"
 #include "simd_utils.h"
+#include "thread_pool.h"
 
 namespace nnw::backend::cpu {
 
@@ -117,6 +118,18 @@ NNW_AVX_TARGET static void matmul_1row_avx_fma(const float *a_row, const float *
 
 NNW_AVX_TARGET static void matmul_avx_fma(const float *a, const float *b, float *out, std::size_t m,
                                           std::size_t k, std::size_t n, const float *row_bias) {
+  constexpr std::size_t kParallelThreshold = 1048576; // 1M MACs
+  const std::size_t full_blocks = m / 4;
+  if (full_blocks >= 4 && m * k * n >= kParallelThreshold) {
+    parallel_for(full_blocks, [&](std::size_t block) {
+      const std::size_t i = block * 4;
+      matmul_4rows_avx_fma(a + i * k, b, out + i * n, k, n, row_bias ? row_bias + i : nullptr);
+    });
+    for (std::size_t i = full_blocks * 4; i < m; ++i)
+      matmul_1row_avx_fma(a + i * k, b, out + i * n, k, n, row_bias ? row_bias[i] : 0.0f);
+    return;
+  }
+
   std::size_t i = 0;
   for (; i + 4 <= m; i += 4)
     matmul_4rows_avx_fma(a + i * k, b, out + i * n, k, n, row_bias ? row_bias + i : nullptr);

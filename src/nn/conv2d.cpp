@@ -1,10 +1,12 @@
 #include "nn/conv2d.h"
+#include "backend/thread_pool.h"
 #include "nn/backend/gpu_backend.h"
 #include "nn/backend/tensor_backend.h"
 #include "nn/shape.h"
 
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 
 namespace {
@@ -192,24 +194,34 @@ Tensor nnw::conv2d(const Tensor &input, const Tensor &weights, const Tensor &bia
     return output;
   const size_t positions = output_height * output_width;
   const size_t filter_size = weights.numel() / filters;
-  // A 1x1 filter at stride 1 already sees [channels, positions] in the input layout.
   const bool use_input_directly = geometry.uses_input_directly(options);
-  // Tensor supports zero-sized dimensions; this path allocates no patch elements.
-  Tensor columns({use_input_directly ? 0 : filter_size, positions});
+  const size_t sample_stride = channels * height * width;
+  const size_t out_stride = filters * positions;
 
-  for (size_t sample = 0; sample < batch; ++sample) {
-    const float *sample_data = input.data() + sample * channels * height * width;
-    float *result = output.data() + sample * filters * positions;
+  auto run_sample = [&](size_t sample, float *workspace) {
+    const float *sample_data = input.data() + sample * sample_stride;
+    float *result = output.data() + sample * out_stride;
     const float *patches = sample_data;
     if (!use_input_directly) {
-      extract_patch_columns(sample_data, columns.data(), channels, height, width, kernel_height,
-                            kernel_width, output_height, output_width, options);
-      patches = columns.data();
+      extract_patch_columns(sample_data, workspace, geometry.channels, geometry.height,
+                            geometry.width, geometry.kernel_height, geometry.kernel_width,
+                            geometry.output_height, geometry.output_width, options);
+      patches = workspace;
     }
+    backend::cpu::matmul_with_row_bias(weights.data(), patches, bias.data(), result,
+                                       geometry.filters, filter_size, positions);
+  };
 
-    // [filters, filter_size] @ [filter_size, positions] -> [filters, positions].
-    backend::cpu::matmul_with_row_bias(weights.data(), patches, bias.data(), result, filters,
-                                       filter_size, positions);
+  constexpr size_t kConvParallelThreshold = 262144;
+  if (batch >= 2 && batch * filters * filter_size * positions >= kConvParallelThreshold) {
+    backend::cpu::parallel_for(batch, [&](size_t sample) {
+      thread_local std::vector<float> local_columns;
+      if (!use_input_directly) local_columns.resize(filter_size * positions);
+      run_sample(sample, local_columns.data());
+    });
+  } else {
+    Tensor columns({use_input_directly ? 0 : filter_size, positions});
+    for (size_t sample = 0; sample < batch; ++sample) run_sample(sample, columns.data());
   }
   return output;
 }
@@ -234,46 +246,79 @@ Tensor nnw::conv2d_backward(const Tensor &input, const Tensor &weights, const Te
   const size_t positions = output_height * output_width;
   const size_t filter_size = weights.numel() / filters;
   const bool use_input_directly = geometry.uses_input_directly(options);
-  Tensor columns({use_input_directly ? 0 : filter_size, positions});
-  Tensor transposed_patches({positions, filter_size});
+  const size_t sample_stride = channels * height * width;
+  const size_t out_stride = filters * positions;
+
   Tensor transposed_weights;
   if (need_input_grad) {
     transposed_weights = Tensor({filter_size, filters});
     backend::cpu::transpose(weights.data(), transposed_weights.data(), filters, filter_size);
   }
-  Tensor sample_grad_weights({filters, filter_size});
   grad_weights.zero();
   grad_bias.zero();
 
-  for (size_t sample = 0; sample < batch; ++sample) {
-    const float *sample_input = input.data() + sample * channels * height * width;
-    const float *sample_grad = grad_output.data() + sample * filters * positions;
+  std::mutex accum_mutex;
+  auto run_sample = [&](size_t sample, float *columns_buf, float *transposed_patches_buf,
+                        float *sample_grad_w_buf, bool lock_accum) {
+    const float *sample_input = input.data() + sample * sample_stride;
+    const float *sample_grad = grad_output.data() + sample * out_stride;
     float *sample_grad_input =
-        need_input_grad ? grad_input.data() + sample * channels * height * width : nullptr;
+        need_input_grad ? grad_input.data() + sample * sample_stride : nullptr;
     const float *patches = sample_input;
     if (!use_input_directly) {
-      extract_patch_columns(sample_input, columns.data(), channels, height, width, kernel_height,
-                            kernel_width, output_height, output_width, options);
-      patches = columns.data();
+      extract_patch_columns(sample_input, columns_buf, geometry.channels, geometry.height,
+                            geometry.width, geometry.kernel_height, geometry.kernel_width,
+                            geometry.output_height, geometry.output_width, options);
+      patches = columns_buf;
     }
 
-    // dW = dY @ patches^T. Sum contributions from every sample in the batch.
-    backend::cpu::transpose(patches, transposed_patches.data(), filter_size, positions);
-    backend::cpu::matmul(sample_grad, transposed_patches.data(), sample_grad_weights.data(),
-                         filters, positions, filter_size);
-    backend::cpu::add(grad_weights.data(), sample_grad_weights.data(), grad_weights.data(),
-                      weights.numel());
-    for (size_t filter = 0; filter < filters; ++filter)
-      grad_bias.data()[filter] += backend::cpu::sum(sample_grad + filter * positions, positions);
+    // dW = dY @ patches^T.
+    backend::cpu::transpose(patches, transposed_patches_buf, filter_size, positions);
+    backend::cpu::matmul(sample_grad, transposed_patches_buf, sample_grad_w_buf, geometry.filters,
+                         positions, filter_size);
 
-    if (!need_input_grad) continue;
+    if (lock_accum) {
+      std::lock_guard<std::mutex> lock(accum_mutex);
+      backend::cpu::add(grad_weights.data(), sample_grad_w_buf, grad_weights.data(),
+                        weights.numel());
+      for (size_t f = 0; f < geometry.filters; ++f)
+        grad_bias.data()[f] += backend::cpu::sum(sample_grad + f * positions, positions);
+    } else {
+      backend::cpu::add(grad_weights.data(), sample_grad_w_buf, grad_weights.data(),
+                        weights.numel());
+      for (size_t f = 0; f < geometry.filters; ++f)
+        grad_bias.data()[f] += backend::cpu::sum(sample_grad + f * positions, positions);
+    }
+
+    if (!need_input_grad) return;
 
     // dPatches = W^T @ dY. Reuse the patch buffer now that dW no longer needs its values.
-    float *grad_patches = use_input_directly ? sample_grad_input : columns.data();
-    backend::cpu::matmul(transposed_weights.data(), sample_grad, grad_patches, filter_size, filters,
-                         positions);
+    float *grad_patches = use_input_directly ? sample_grad_input : columns_buf;
+    backend::cpu::matmul(transposed_weights.data(), sample_grad, grad_patches, filter_size,
+                         geometry.filters, positions);
     if (!use_input_directly)
       accumulate_patch_gradients(grad_patches, sample_grad_input, geometry, options);
+  };
+
+  constexpr size_t kConvParallelThreshold = 262144;
+  if (batch >= 2 && batch * filters * filter_size * positions >= kConvParallelThreshold) {
+    backend::cpu::parallel_for(batch, [&](size_t sample) {
+      thread_local std::vector<float> local_columns;
+      thread_local std::vector<float> local_transposed_patches;
+      thread_local std::vector<float> local_grad_weights;
+      if (!use_input_directly) local_columns.resize(filter_size * positions);
+      local_transposed_patches.resize(positions * filter_size);
+      local_grad_weights.resize(weights.numel());
+      run_sample(sample, local_columns.data(), local_transposed_patches.data(),
+                 local_grad_weights.data(), true);
+    });
+  } else {
+    Tensor columns({use_input_directly ? 0 : filter_size, positions});
+    Tensor transposed_patches({positions, filter_size});
+    Tensor sample_grad_weights({filters, filter_size});
+    for (size_t sample = 0; sample < batch; ++sample)
+      run_sample(sample, columns.data(), transposed_patches.data(), sample_grad_weights.data(),
+                 false);
   }
   return grad_input;
 }
