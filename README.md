@@ -1,19 +1,63 @@
 # NNW
 
+**English** | [Português](README.pt.md)
+
 NNW is a C++17 library for feed-forward neural networks and reinforcement learning. It provides a stable C API and bindings for TypeScript/WebAssembly, Unity, C#, and Python.
 
 ## Features
 
-- Dense neural networks with linear, ReLU, sigmoid, tanh, and softmax activations.
-- Supervised training with SGD or AdamW and mean squared error or binary cross-entropy.
+- `Dense`, `Conv2D`, `MaxPool2D`, `Flatten`, `LayerNorm`, and `Dropout` layers with linear, ReLU, sigmoid, tanh, and softmax activations.
+- Supervised training with SGD or AdamW, MSE or binary cross-entropy, and Linear / Cosine learning-rate schedulers.
 - PPO with discrete, continuous, multi-discrete, and multi-binary action spaces.
 - Tabular Q-learning.
-- Model checkpoints and parameter import/export.
-- Native and WebAssembly builds.
+- Cross-language `.nnw` model checkpoints and parameter import/export.
+- Native CPU (SIMD + built-in thread pool), optional WebGPU acceleration, and WebAssembly builds.
 
 The learning features are available in all bindings. Saved models, Q-learning
 agents, and Q-tables can be loaded in another language. See the
-[capability comparison](docs/capabilities.md) for the public API differences.
+[capability comparison](docs/en/capabilities.md) for the public API differences.
+
+## Installation
+
+Prebuilt packages (including optional WebGPU support on Linux x64, Windows x64, and browsers) are
+published on [GitHub Releases](https://github.com/SoraAsc/NNW/releases). Replace `0.7.0` with the
+release version you want.
+
+### Python
+
+```sh
+# Download the wheel for your OS from GitHub Releases, then:
+pip install nnw-0.7.0-*.whl
+```
+
+### TypeScript / JavaScript (WebAssembly)
+
+```sh
+npm install https://github.com/SoraAsc/NNW/releases/download/v0.7.0/nnw-0.7.0.tgz
+# or with pnpm:
+pnpm add https://github.com/SoraAsc/NNW/releases/download/v0.7.0/nnw-0.7.0.tgz
+```
+
+### C# (.NET)
+
+Download the `.nupkg` from GitHub Releases and add it from a local NuGet source, or copy `nn.dll` /
+`nn.so` next to your executable.
+
+### Unity
+
+In Unity, open **Window → Package Manager → Add package from git URL…** and enter:
+
+```text
+https://github.com/SoraAsc/NNW.git#unity
+```
+
+To pin a specific release, replace `#unity` with `#upm/v0.7.0`. The package ships with Linux/Windows
+native plugins and WebGL support.
+
+### C / C++
+
+Download `nn.so` (Linux) or `nn.dll` (Windows) from GitHub Releases alongside `include/`, or build
+from source with CMake below.
 
 ## Native build
 
@@ -40,9 +84,13 @@ Large `Dense` and `Conv2D` layers can run on the GPU through WebGPU
 ([wgpu-native](https://github.com/gfx-rs/wgpu-native)), so the same WGSL kernels work on NVIDIA,
 AMD, Intel and Apple GPUs (Vulkan, Metal or Direct3D 12).
 
-**The CPU is the default everywhere.** GPU support is only compiled in when you ask for it, and
-even then nothing runs on the GPU until you switch it on. When no GPU is found, or a model uses
-layers without GPU kernels, the CPU kernels run as usual.
+**The CPU is the default everywhere.** The prebuilt packages (Python wheel, NuGet, Unity UPM, and
+the npm package for browsers) already ship with the WebGPU backend on Linux x64, Windows x64, and
+browsers — you do **not** need to compile anything to use a GPU. It stays off until you switch it
+on, and if no working graphics driver is found (Vulkan on Linux, Direct3D 12 on Windows, WebGPU in
+the browser), the library falls back to the CPU automatically.
+
+*Only if you are building from source or modifying the library:*
 
 ```sh
 ./scripts/fetch_wgpu_native.sh                      # downloads into third_party/wgpu-native
@@ -50,14 +98,8 @@ cmake -S . -B build -DNNW_ENABLE_WEBGPU=ON
 cmake --build build --target nn
 ```
 
-The prebuilt packages (Python wheel, NuGet and Unity desktop libraries, and the npm package for
-browsers) are built with the WebGPU backend for Linux x64 and Windows x64, so a GPU can be used
-without compiling anything. It is still off until you switch it on, and it needs a working graphics
-driver (Vulkan on Linux, Direct3D 12 on Windows). Without one the library simply runs on the CPU.
-GPU builds for macOS are not part of the packages yet.
-
 `just python-native-gpu` does the same for the Python runtime. Software adapters (llvmpipe) are
-ignored.
+ignored. GPU builds for macOS are not part of the prebuilt packages yet.
 
 | Binding | Is there a GPU? | Switch it on or off |
 |---|---|---|
@@ -81,25 +123,25 @@ CPU kernels.
 In the browser the same kernels run through Emscripten's `emdawnwebgpu` port (`just wasm-gpu`,
 `-DNNW_ENABLE_WEBGPU=ON` with `emcmake`). That build needs WebGPU and JSPI, so the module can wait
 for the GPU, and its heavy operations are asynchronous: see the
-[TypeScript API](docs/typescript_api.md#gpu-no-navegador-opcional).
+[TypeScript API](docs/en/typescript_api.md#gpu-in-the-browser-optional).
 
 ## Native C++ API
 
 The native entry point is the C-compatible API in [`include/api_nn.h`](include/api_nn.h),
 which can be used directly from C++. It covers model creation, training, prediction,
 parameter import/export, inspection, and error handling. See the
-[C API guide](docs/c_api.md) for use from C and the
-[ABI guide](docs/cpp_api.md) for use from C++.
+[C API guide](docs/en/c_api.md) for use from C and the
+[ABI guide](docs/en/cpp_api.md) for use from C++.
 
 For the recommended ergonomic C++ interface, use [`include/nnw/nnw.h`](include/nnw/nnw.h)
-and read the [C++ guide](docs/cpp_guide.md). The C++ facade and the C-compatible API
+and read the [C++ guide](docs/en/cpp_guide.md). The C++ facade and the C-compatible API
 share the same underlying model and training implementation.
 
 ## Python API
 
 The Python binding provides both a concise fluent API and an explicit
 `Sequential` API, with NumPy inputs, typed training updates, model inspection,
-and parameter import/export. See the [Python API reference](docs/python_api.md).
+and parameter import/export. See the [Python API reference](docs/en/python_api.md).
 
 Run its tests with:
 
@@ -114,12 +156,12 @@ the NNW capabilities. See the guide for the language you are using:
 
 | Language | Guide |
 | --- | --- |
-| C | [C API](docs/c_api.md) |
-| C++ | [C++ guide](docs/cpp_guide.md) and [C ABI from C++](docs/cpp_api.md) |
-| Python | [Python API](docs/python_api.md) |
-| C# | [C# API](docs/csharp_api.md) |
-| Unity | [Unity API](docs/unity_api.md) |
-| TypeScript / WebAssembly | [TypeScript API](docs/typescript_api.md) |
+| C | [C API](docs/en/c_api.md) |
+| C++ | [C++ guide](docs/en/cpp_guide.md) and [C ABI from C++](docs/en/cpp_api.md) |
+| Python | [Python API](docs/en/python_api.md) |
+| C# | [C# API](docs/en/csharp_api.md) |
+| Unity | [Unity API](docs/en/unity_api.md) |
+| TypeScript / WebAssembly | [TypeScript API](docs/en/typescript_api.md) |
 
 ## WebAssembly build
 
