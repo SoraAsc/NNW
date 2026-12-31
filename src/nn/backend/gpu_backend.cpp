@@ -518,10 +518,7 @@ Grid grid_for(size_t workgroups, size_t threads) {
   return {x, y, static_cast<uint32_t>(x * threads)};
 }
 
-// Number of 16-wide tiles needed to cover `items`.
-uint32_t tiles_for(size_t items) { return static_cast<uint32_t>((items + 15) / 16); }
-
-// Number of 32-wide convolution blocks needed to cover `items`.
+// Number of 32-wide blocks needed to cover `items`.
 uint32_t blocks_for(size_t items) { return static_cast<uint32_t>((items + 31) / 32); }
 
 KernelParams conv_params(const Conv2DShape &shape) {
